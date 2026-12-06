@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { DashboardMember, TabId } from "@/types/dashboard";
 import { COHORT_META } from "@/data/classData";
+import { validateImageFile } from "@/lib/storage";
 
 interface AppShellProps {
   activeTab: TabId;
@@ -24,7 +25,8 @@ interface AppShellProps {
   online: boolean;
   swReady: boolean;
   member: DashboardMember;
-  onUpdateAvatar: (avatarUrl: string | undefined) => void;
+  onUploadAvatar: (file: File) => Promise<void>;
+  onRemoveAvatar: () => Promise<void>;
   children: React.ReactNode;
 }
 
@@ -46,13 +48,20 @@ export function AppShell({
   online,
   swReady,
   member,
-  onUpdateAvatar,
+  onUploadAvatar,
+  onRemoveAvatar,
   children,
 }: AppShellProps) {
   const router = useRouter();
   const avatarDialogRef = useRef<HTMLDialogElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | undefined>(member.avatarUrl);
+  const objectUrlRef = useRef<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | undefined>(
+    member.avatarUrl
+  );
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [savingAvatar, setSavingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
 
   const statusLabel = !online
     ? "Offline Cached"
@@ -66,33 +75,91 @@ export function AppShell({
     router.refresh();
   };
 
+  const clearObjectUrl = () => {
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearObjectUrl();
+  }, []);
+
   const openAvatarModal = () => {
+    clearObjectUrl();
+    setSelectedFile(null);
     setPreviewUrl(member.avatarUrl);
+    setAvatarError(null);
     avatarDialogRef.current?.showModal();
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setPreviewUrl(reader.result);
+
+    const validationError = validateImageFile(file);
+    if (validationError) {
+      setAvatarError(validationError);
+      return;
+    }
+
+    clearObjectUrl();
+    const url = URL.createObjectURL(file);
+    objectUrlRef.current = url;
+    setSelectedFile(file);
+    setPreviewUrl(url);
+    setAvatarError(null);
+  };
+
+  const handleSaveAvatar = async () => {
+    setSavingAvatar(true);
+    setAvatarError(null);
+
+    try {
+      if (selectedFile) {
+        await onUploadAvatar(selectedFile);
       }
-    };
-    reader.readAsDataURL(file);
+      clearObjectUrl();
+      avatarDialogRef.current?.close();
+    } catch (error) {
+      setAvatarError(
+        error instanceof Error
+          ? error.message
+          : typeof error === "object" &&
+              error !== null &&
+              "message" in error
+            ? String((error as { message: unknown }).message)
+            : "Unable to upload that photo."
+      );
+    } finally {
+      setSavingAvatar(false);
+    }
   };
 
-  const handleSaveAvatar = () => {
-    onUpdateAvatar(previewUrl);
-    avatarDialogRef.current?.close();
-  };
+  const handleRemoveAvatar = async () => {
+    setSavingAvatar(true);
+    setAvatarError(null);
 
-  const handleRemoveAvatar = () => {
-    setPreviewUrl(undefined);
-    onUpdateAvatar(undefined);
-    if (avatarInputRef.current) avatarInputRef.current.value = "";
-    avatarDialogRef.current?.close();
+    try {
+      await onRemoveAvatar();
+      clearObjectUrl();
+      setSelectedFile(null);
+      setPreviewUrl(undefined);
+      avatarDialogRef.current?.close();
+    } catch (error) {
+      setAvatarError(
+        error instanceof Error
+          ? error.message
+          : typeof error === "object" &&
+              error !== null &&
+              "message" in error
+            ? String((error as { message: unknown }).message)
+            : "Unable to remove that photo."
+      );
+    } finally {
+      setSavingAvatar(false);
+    }
   };
 
   return (
@@ -112,7 +179,7 @@ export function AppShell({
               {COHORT_META.cohortName}
             </p>
             <p className="text-[11px] font-medium text-[#64748B] truncate tabular-nums">
-              {COHORT_META.totalStudents} Graduates • MBBS
+              {COHORT_META.totalStudents} Graduates • MBBS/BDS
             </p>
           </div>
         </div>
@@ -341,7 +408,7 @@ export function AppShell({
             <input
               ref={avatarInputRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp"
               onChange={handleFileChange}
               className="hidden"
             />
@@ -349,8 +416,9 @@ export function AppShell({
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                disabled={savingAvatar}
                 onClick={() => avatarInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F7F4] hover:bg-[#DBD3C8]/45 border border-[#E2E8F0] text-xs font-medium text-[#0F172A] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F7F4] hover:bg-[#DBD3C8]/45 border border-[#E2E8F0] text-xs font-medium text-[#0F172A] disabled:opacity-45 cursor-pointer"
               >
                 <Upload className="h-3.5 w-3.5 text-[#1E5768]" strokeWidth={1.75} />
                 <span>Choose Photo</span>
@@ -359,30 +427,42 @@ export function AppShell({
               {previewUrl && (
                 <button
                   type="button"
-                  onClick={handleRemoveAvatar}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer"
+                  disabled={savingAvatar}
+                  onClick={() => void handleRemoveAvatar()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-45 cursor-pointer"
                 >
                   <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>Remove</span>
                 </button>
               )}
             </div>
+
+            {avatarError && (
+              <p
+                role="alert"
+                className="w-full rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-[11px] font-medium text-red-800"
+              >
+                {avatarError}
+              </p>
+            )}
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
             <button
               type="button"
+              disabled={savingAvatar}
               onClick={() => avatarDialogRef.current?.close()}
-              className="px-3 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-medium text-[#64748B] hover:text-[#0F172A] cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-medium text-[#64748B] hover:text-[#0F172A] disabled:opacity-45 cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="button"
-              onClick={handleSaveAvatar}
-              className="px-3.5 py-1.5 rounded-lg bg-[#1E5768] hover:bg-[#174452] text-white text-xs font-medium cursor-pointer"
+              disabled={savingAvatar}
+              onClick={() => void handleSaveAvatar()}
+              className="px-3.5 py-1.5 rounded-lg bg-[#1E5768] hover:bg-[#174452] disabled:opacity-45 text-white text-xs font-medium cursor-pointer"
             >
-              Save Photo
+              {savingAvatar ? "Saving..." : "Save Photo"}
             </button>
           </div>
         </div>

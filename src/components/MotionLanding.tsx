@@ -12,24 +12,110 @@ interface MotionLandingProps {
 const HERO_IMG = "/Fennec%20Fox%20Doctor%20Portrait%20(1).png";
 const STORY_IMG = "/image_f5e862cc.jpg";
 const CLIP_MP4 = "/laureates_kling_without_sound.mp4";
-const CARDS_IMG =
-  "https://images.higgs.ai/?default=1&output=webp&url=" +
-  encodeURIComponent(
-    "https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20261107_005542_4250aa05-1091-4015-b242-d58db718f6b7.png"
-  ) +
-  "&w=2000&q=85";
 
-const MILESTONE_CARDS: [string, string, number, number][] = [
-  ["White Coat", "Ceremony", 0, 0],
-  ["Anatomy Lab", "Foundations", 1, 0],
-  ["Clinical Rotations", "Clerkships", 2, 0],
-  ["Match Day", "Matching", 0, 1],
-  ["Commencement", "Graduation", 1, 1],
-  ["Residency", "Next Step", 2, 1],
+const MILESTONE_PHOTOS: {
+  src: string;
+  year: string;
+  caption: string;
+  alt: string;
+}[] = [
+  {
+    src: "/class-photos/100l-matriculation-1.webp",
+    year: "100L",
+    caption: "Matriculation",
+    alt: "The Laureates at 100 level matriculation",
+  },
+  {
+    src: "/class-photos/100l-matriculation-2.webp",
+    year: "100L",
+    caption: "Matriculation",
+    alt: "The Laureates in matriculation gowns",
+  },
+  {
+    src: "/class-photos/100l-matriculation-3.webp",
+    year: "100L",
+    caption: "Matriculation",
+    alt: "The Laureates at the 100 level matriculation",
+  },
+  {
+    src: "/class-photos/100l-dentistry-prof-suleiman.webp",
+    year: "100L",
+    caption: "After exams • Prof. Suleiman",
+    alt: "The Laureates after 100 level exams with Professor Suleiman at the Faculty of Dentistry",
+  },
+  {
+    src: "/class-photos/200l-class-get-together.webp",
+    year: "200L",
+    caption: "Class get-together",
+    alt: "The Laureates at their 200 level class get-together",
+  },
+  {
+    src: "/class-photos/300l-prof-anas-1.webp",
+    year: "300L",
+    caption: "Prof. Anas celebration",
+    alt: "The Laureates at the Department of Anatomy celebrating Professor Anas",
+  },
+  {
+    src: "/class-photos/300l-prof-anas-2.webp",
+    year: "300L",
+    caption: "Prof. Anas celebration",
+    alt: "The Laureates at the Department of Anatomy celebrating Professor Anas",
+  },
+  {
+    src: "/class-photos/300l-prof-anas-3.webp",
+    year: "300L",
+    caption: "Prof. Anas celebration",
+    alt: "The Laureates at the Department of Anatomy celebrating Professor Anas",
+  },
+  {
+    src: "/class-photos/300l-exams-1.webp",
+    year: "300L",
+    caption: "Exam period",
+    alt: "The Laureates during the 300 level exam period",
+  },
+  {
+    src: "/class-photos/300l-exams-2.webp",
+    year: "300L",
+    caption: "Exam period",
+    alt: "The Laureates during the 300 level exam period",
+  },
+  {
+    src: "/class-photos/300l-exams-3.webp",
+    year: "300L",
+    caption: "Exam period",
+    alt: "The Laureates during the 300 level exam period",
+  },
+  {
+    src: "/class-photos/300l-exams-4.webp",
+    year: "300L",
+    caption: "Exam period",
+    alt: "The Laureates during the 300 level exam period",
+  },
+  {
+    src: "/class-photos/500l-prof-hadiza-acephap.webp",
+    year: "500L",
+    caption: "With Prof. Hadiza Galadanci • ACEPHAP",
+    alt: "The Laureates with Professor Hadiza Galadanci at ACEPHAP",
+  },
+  {
+    src: "/class-photos/500l-torrey-home.webp",
+    year: "500L",
+    caption: "Torrey Home visit",
+    alt: "The Laureates visiting Torrey Home for Handicapped Children in Kano",
+  },
+  {
+    src: "/class-photos/500l-sickle-cell-day-1.webp",
+    year: "500L",
+    caption: "World Sickle Cell Day",
+    alt: "The Laureates at World Sickle Cell Day in Kano",
+  },
+  {
+    src: "/class-photos/500l-sickle-cell-day-2.webp",
+    year: "500L",
+    caption: "World Sickle Cell Day",
+    alt: "The Laureates at World Sickle Cell Day in Kano",
+  },
 ];
-
-const PX = [0.15, 50.07, 99.94];
-const PY = [0.2, 99.7];
 
 export function MotionLanding({
   isAuthenticated = false,
@@ -1193,7 +1279,12 @@ export function MotionLanding({
         >
           <span>{isAuthenticated ? "Class Portal" : "Member Sign In"}</span>
           <span className="dot">
-            <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <svg
+              viewBox="0 0 10 10"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            >
               <path d="M2 8 8 2M3.5 2H8v4.5" />
             </svg>
           </span>
@@ -1236,7 +1327,8 @@ export function MotionLanding({
               window.location.reload();
             }}
           >
-            <span>05</span>Sign Out{memberName ? ` (${memberName.split(" ")[0]})` : ""}
+            <span>05</span>Sign Out
+            {memberName ? ` (${memberName.split(" ")[0]})` : ""}
           </a>
         ) : (
           <Link href="/signup">
@@ -1323,7 +1415,12 @@ export function MotionLanding({
                 />
               </div>
 
-              <h1 ref={wordRef} className="word" id="word" aria-label="The Laureates">
+              <h1
+                ref={wordRef}
+                className="word"
+                id="word"
+                aria-label="The Laureates"
+              >
                 <span className="the lbl">THE</span>
                 <span className="w1">
                   {wordChars.map((ch, idx) => (
@@ -1383,7 +1480,12 @@ export function MotionLanding({
           </section>
 
           {/* 02 STORY */}
-          <section ref={storyRef} className="story" id="walk" aria-label="The walk">
+          <section
+            ref={storyRef}
+            className="story"
+            id="walk"
+            aria-label="The walk"
+          >
             <div ref={stickRef} className="stick">
               <div className="frame" id="storyFrame">
                 <div className="storyimg">
@@ -1459,19 +1561,21 @@ export function MotionLanding({
           </h2>
 
           <div ref={trackRef} className="track" id="track">
-            {MILESTONE_CARDS.concat(MILESTONE_CARDS).map(([n, t, c, r], i) => (
-              <figure key={`${n}-${i}`} className="card">
-                <div
-                  className="art"
-                  style={{
-                    backgroundImage: `url('${CARDS_IMG}')`,
-                    backgroundPosition: `${PX[c]}% ${PY[r]}%`,
-                  }}
-                />
+            {MILESTONE_PHOTOS.concat(MILESTONE_PHOTOS).map((photo, i) => (
+              <figure key={`${photo.src}-${i}`} className="card">
+                <div className="art">
+                  <img
+                    src={photo.src}
+                    alt={photo.alt}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
                 <figcaption className="lbl">
-                  <span>{n}</span>
+                  <span>{photo.year}</span>
                   <small>
-                    {String((i % 6) + 1).padStart(2, "0")} · {t}
+                    {String((i % MILESTONE_PHOTOS.length) + 1).padStart(2, "0")}{" "}
+                    · {photo.caption}
                   </small>
                 </figcaption>
               </figure>
@@ -1575,7 +1679,7 @@ export function MotionLanding({
                 </svg>
               </a>
               <a
-                href="https://www.fb.com/l/6lp1kJRRR"
+                href="https://www.facebook.com/profile.php?id=61597163967552"
                 target="_blank"
                 rel="noopener noreferrer"
               >

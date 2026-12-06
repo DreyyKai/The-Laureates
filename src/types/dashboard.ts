@@ -1,5 +1,11 @@
 export type TabId = "hub" | "feed" | "clearance" | "yearbook";
 
+export interface CommitteeMembership {
+  slug: string;
+  name: string;
+  isChair: boolean;
+}
+
 export interface DashboardMember {
   id: string;
   name: string;
@@ -9,7 +15,13 @@ export interface DashboardMember {
   firm: string;
   galaTable: string;
   galaToken: string;
+  role: "member" | "rep";
+  specialty: string;
+  avatarPath?: string;
   avatarUrl?: string;
+  nickname?: string;
+  clinicalBio?: string;
+  committees?: CommitteeMembership[];
 }
 
 export type RotationFilter =
@@ -45,10 +57,11 @@ export interface StudyResource {
 
 export interface FeedComment {
   id: string;
+  authorId: string;
   author: string;
   initials: string;
   text: string;
-  timestamp: string;
+  createdAt: string;
 }
 
 export interface FeedAttachment {
@@ -62,10 +75,12 @@ export interface FeedAttachment {
 
 export interface FeedPost {
   id: string;
+  authorId: string;
   author: string;
   initials: string;
+  authorAvatarUrl?: string;
   rotationBadge: string;
-  timestamp: string;
+  createdAt: string;
   content: string;
   attachment?: FeedAttachment;
   hearts: number;
@@ -98,34 +113,47 @@ export interface SignOutNote {
   author: string;
   initials: string;
   note: string;
-  timestamp: string;
+  createdAt: string;
 }
 
 export interface ClassmateProfile {
   id: string;
+  matricNo: string;
   name: string;
   initials: string;
   nickname: string;
   specialty: string;
-  firmGroup: string;
   bio: string;
-  firstYearCaption: string;
-  finalYearCaption: string;
-  firstYearTag: string;
-  finalYearTag: string;
+  profilePhotoPath?: string;
+  firstYearPath?: string;
+  finalYearPath?: string;
+  profilePhotoUrl?: string;
+  firstYearUrl?: string;
+  finalYearUrl?: string;
+  isComplete: boolean;
   signOutWall: SignOutNote[];
 }
 
-export interface SuperlativeNominee {
+export interface MemberOption {
   id: string;
   name: string;
-  nickname: string;
-  specialty: string;
+  matricNo: string;
+  initials: string;
+  avatarUrl?: string;
+}
+
+export interface SuperlativeNominee {
+  memberId: string;
+  name: string;
+  matricNo: string;
+  initials: string;
+  avatarUrl?: string;
 }
 
 export interface SuperlativeCategory {
   id: string;
   title: string;
   prompt: string;
+  sortOrder: number;
   nominees: SuperlativeNominee[];
 }

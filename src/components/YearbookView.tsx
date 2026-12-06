@@ -1,66 +1,146 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Award,
   CheckCircle2,
+  CircleDashed,
   Lock,
+  Pencil,
+  Plus,
   Search,
   Send,
   Stethoscope,
+  Trash2,
+  Unlock,
   Users,
   X,
 } from "lucide-react";
 import type {
-  ClassmateProfile,
   DashboardMember,
-  SuperlativeCategory,
+  MemberOption,
+  SignOutNote,
 } from "@/types/dashboard";
 import { COHORT_META } from "@/data/classData";
+import { formatRelativeTime } from "@/lib/format";
+import { fetchMemberOptions } from "@/lib/dashboard/members";
+import { useYearbook } from "@/hooks/useYearbook";
+import type { SaveProfileInput } from "@/hooks/useYearbook";
+import { useSuperlatives } from "@/hooks/useSuperlatives";
+import { YearbookProfileDialog } from "./YearbookProfileDialog";
+import { MemberPickerDialog } from "./MemberPickerDialog";
 
 interface YearbookViewProps {
-  member?: DashboardMember;
-  classmates: ClassmateProfile[];
-  superlatives: SuperlativeCategory[];
-  votes: Record<string, string>;
-  ballotLocked: boolean;
-  onAddSignOutNote: (classmateId: string, note: string) => void;
-  onSelectVote: (categoryId: string, nomineeId: string) => void;
-  onSubmitBallot: () => void;
+  member: DashboardMember;
+  onAvatarUpdated?: () => void;
 }
 
-export function YearbookView({
-  member,
-  classmates,
-  superlatives,
-  votes,
-  ballotLocked,
-  onAddSignOutNote,
-  onSelectVote,
-  onSubmitBallot,
-}: YearbookViewProps) {
-  const [subTab, setSubTab] = useState<"directory" | "superlatives">("directory");
+function CompletionPill({ label, done }: { label: string; done: boolean }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium ${
+        done
+          ? "bg-[#EDF4F6] border-[#BDD3DA] text-[#1E5768]"
+          : "bg-[#F8F7F4] border-[#E2E8F0] text-[#64748B]"
+      }`}
+    >
+      {done ? (
+        <CheckCircle2 className="h-3 w-3" strokeWidth={1.75} />
+      ) : (
+        <CircleDashed className="h-3 w-3" strokeWidth={1.75} />
+      )}
+      <span>{label}</span>
+    </span>
+  );
+}
+
+export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
+  const {
+    directory,
+    myProfile,
+    loading,
+    error,
+    saving,
+    refresh,
+    save,
+    loadNotes,
+    addNote,
+  } = useYearbook(member);
+  const superlatives = useSuperlatives();
+
+  const [subTab, setSubTab] = useState<"directory" | "superlatives">(
+    "directory"
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [noteInput, setNoteInput] = useState("");
+  const [notes, setNotes] = useState<SignOutNote[]>([]);
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [notesError, setNotesError] = useState<string | null>(null);
+  const [profileDialogOpen, setProfileDialogOpen] = useState(false);
+  const [pickerCategoryId, setPickerCategoryId] = useState<string | null>(null);
+  const [memberOptions, setMemberOptions] = useState<MemberOption[]>([]);
+  const [optionsLoading, setOptionsLoading] = useState(false);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
+  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(
+    null
+  );
+  const [titleDraft, setTitleDraft] = useState("");
+  const [promptDraft, setPromptDraft] = useState("");
+  const [adminError, setAdminError] = useState<string | null>(null);
 
   const drawerDialogRef = useRef<HTMLDialogElement>(null);
 
   const filteredClassmates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return classmates;
-    return classmates.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.nickname.toLowerCase().includes(q) ||
-        c.specialty.toLowerCase().includes(q)
+    if (!q) return directory;
+    return directory.filter(
+      (person) =>
+        person.name.toLowerCase().includes(q) ||
+        person.nickname.toLowerCase().includes(q) ||
+        person.specialty.toLowerCase().includes(q) ||
+        person.matricNo.toLowerCase().includes(q)
     );
-  }, [classmates, searchQuery]);
+  }, [directory, searchQuery]);
 
   const activeProfile = useMemo(
-    () => classmates.find((c) => c.id === selectedId) ?? null,
-    [classmates, selectedId]
+    () =>
+      directory.find((person) => person.id === selectedId) ??
+      (myProfile?.id === selectedId ? myProfile : null),
+    [directory, myProfile, selectedId]
   );
+
+  useEffect(() => {
+    if (!selectedId) {
+      setNotes([]);
+      return;
+    }
+
+    let cancelled = false;
+    setNotesLoading(true);
+    setNotesError(null);
+
+    loadNotes(selectedId)
+      .then((next) => {
+        if (!cancelled) setNotes(next);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setNotesError(
+            error instanceof Error
+              ? error.message
+              : "Unable to load the sign-out wall."
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setNotesLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, loadNotes]);
 
   const openProfileDrawer = (id: string) => {
     setSelectedId(id);
@@ -73,17 +153,131 @@ export function YearbookView({
     setSelectedId(null);
   };
 
-  const handlePostSignOutNote = (e: React.FormEvent) => {
+  const handleSaveProfile = useCallback(
+    async (input: SaveProfileInput) => {
+      await save(input);
+      onAvatarUpdated?.();
+    },
+    [save, onAvatarUpdated]
+  );
+
+  const handlePostSignOutNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeProfile) return;
     const trimmed = noteInput.trim();
     if (!trimmed) return;
-    onAddSignOutNote(activeProfile.id, trimmed);
-    setNoteInput("");
+
+    try {
+      const next = await addNote(activeProfile.id, trimmed);
+      setNotes(next);
+      setNoteInput("");
+      setNotesError(null);
+    } catch (error) {
+      setNotesError(
+        error instanceof Error
+          ? error.message
+          : "Unable to add your sign-out note."
+      );
+    }
   };
 
-  const votedCount = Object.keys(votes).length;
-  const totalCategories = superlatives.length;
+  const openPicker = useCallback(
+    async (categoryId: string) => {
+      setOptionsError(null);
+      if (memberOptions.length === 0) {
+        setOptionsLoading(true);
+        try {
+          setMemberOptions(await fetchMemberOptions());
+        } catch (error) {
+          setOptionsError(
+            error instanceof Error
+              ? error.message
+              : "Unable to load the class list."
+          );
+          return;
+        } finally {
+          setOptionsLoading(false);
+        }
+      }
+      setPickerCategoryId(categoryId);
+    },
+    [memberOptions.length]
+  );
+
+  const handlePickMember = async (memberId: string) => {
+    if (!pickerCategoryId) return;
+    const ok = await superlatives.nominateMember(pickerCategoryId, memberId);
+    if (ok) setPickerCategoryId(null);
+  };
+
+  const resetAdminForm = () => {
+    setEditingCategoryId(null);
+    setTitleDraft("");
+    setPromptDraft("");
+    setAdminError(null);
+  };
+
+  const startEditCategory = (id: string, title: string, prompt: string) => {
+    setEditingCategoryId(id);
+    setTitleDraft(title);
+    setPromptDraft(prompt);
+    setAdminError(null);
+  };
+
+  const handleAdminSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = titleDraft.trim();
+    if (!title) {
+      setAdminError("Enter a title for the award.");
+      return;
+    }
+
+    const ok = editingCategoryId
+      ? await superlatives.editCategory(
+          editingCategoryId,
+          title,
+          promptDraft.trim()
+        )
+      : await superlatives.addCategory(title, promptDraft.trim());
+
+    if (ok) resetAdminForm();
+    else setAdminError("Unable to save that title.");
+  };
+
+  const handleDeleteCategory = async (id: string) => {
+    if (!window.confirm("Delete this title and all its nominations?")) return;
+    await superlatives.removeCategory(id);
+  };
+
+  const pickerCategory = superlatives.categories.find(
+    (category) => category.id === pickerCategoryId
+  );
+
+  const totalNominees = superlatives.categories.reduce(
+    (total, category) => total + category.nominees.length,
+    0
+  );
+
+  const isMyProfileComplete = Boolean(myProfile?.isComplete);
+  const canManageSuperlatives =
+    member.role === "rep" ||
+    Boolean(
+      member.committees?.some(
+        (committee) => committee.isChair && committee.slug === "awards"
+      )
+    );
+  const roleLabels = [
+    ...(member.role === "rep" ? ["Class Rep"] : []),
+    ...(member.committees
+      ?.filter((committee) => committee.isChair)
+      .map((committee) => `${committee.name} Committee Chair`) ?? []),
+  ];
+  const myProfileImage =
+    member.avatarUrl ??
+    myProfile?.profilePhotoUrl ??
+    myProfile?.finalYearUrl;
+  const activeProfileImage =
+    activeProfile?.profilePhotoUrl ?? activeProfile?.finalYearUrl;
 
   return (
     <div className="space-y-5">
@@ -94,7 +288,8 @@ export function YearbookView({
             Cohort Yearbook
           </h1>
           <p className="text-xs text-[#64748B] tabular-nums">
-            {COHORT_META.totalStudents} graduating students • Sign-Out Wall &amp; FYB Ballot
+            {COHORT_META.totalStudents} graduating students • Class Directory
+            &amp; FYB Superlatives
           </p>
         </div>
 
@@ -136,6 +331,78 @@ export function YearbookView({
 
       {subTab === "directory" ? (
         <div className="space-y-4">
+          {/* Your profile completion */}
+          <div className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-11 w-11 rounded-full bg-[#1E5768] text-white text-sm font-semibold flex items-center justify-center shrink-0 overflow-hidden">
+                  {myProfileImage ? (
+                    <img
+                      src={myProfileImage}
+                      alt={member.name}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    member.initials
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-[#0F172A]">
+                    Your yearbook profile
+                  </h2>
+                  <p className="text-[11px] text-[#64748B]">
+                    {isMyProfileComplete
+                      ? "You are in the class directory."
+                      : "A bio plus both timeline photos put you in the directory."}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  void refresh();
+                  setProfileDialogOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1E5768] hover:bg-[#174452] text-white text-xs font-medium cursor-pointer"
+              >
+                <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>
+                  {isMyProfileComplete ? "Edit profile" : "Complete profile"}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <CompletionPill
+                label="Clinical bio"
+                done={Boolean(myProfile?.bio)}
+              />
+              <CompletionPill
+                label="First-year photo"
+                done={Boolean(myProfile?.firstYearPath)}
+              />
+              <CompletionPill
+                label="Final-year photo"
+                done={Boolean(myProfile?.finalYearPath)}
+              />
+            </div>
+
+            {roleLabels.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {roleLabels.map((role) => (
+                  <span
+                    key={role}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#DBD3C8]/45 border border-[#CFC6B9] text-[11px] font-semibold text-[#1E5768]"
+                  >
+                    <Award className="h-3 w-3" strokeWidth={1.75} />
+                    <span>{role}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Search Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="relative flex-1 min-w-[220px] max-w-md">
@@ -147,176 +414,407 @@ export function YearbookView({
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by name, nickname, or specialty..."
+                placeholder="Search by name, nickname, specialty, or matric..."
                 aria-label="Search class directory"
                 className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] text-xs text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#1E5768]"
               />
             </div>
             <span className="text-xs text-[#64748B] tabular-nums">
-              Showing {filteredClassmates.length} of {COHORT_META.totalStudents} graduates
+              {directory.length} of {COHORT_META.totalStudents} profiles complete
             </span>
           </div>
 
-          {/* 2-col Mobile / 4-col Desktop Directory Grid */}
-          {filteredClassmates.length === 0 ? (
+          {loading ? (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {Array.from({ length: 8 }).map((_, index) => (
+                <div
+                  key={index}
+                  className="h-56 rounded-xl bg-[#E2E8F0]/40 animate-pulse"
+                />
+              ))}
+            </div>
+          ) : error ? (
+            <div className="bg-[#FFFFFF] border border-red-200 rounded-xl p-5 text-center space-y-2">
+              <p className="text-xs font-medium text-red-800">{error}</p>
+              <button
+                type="button"
+                onClick={() => void refresh()}
+                className="px-3 py-1.5 rounded-lg bg-[#1E5768] text-white text-xs font-medium cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          ) : filteredClassmates.length === 0 ? (
             <div className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-8 text-center text-xs text-[#64748B]">
-              No classmates matched &ldquo;{searchQuery}&rdquo;.
+              {searchQuery.trim()
+                ? `No classmates matched “${searchQuery}”.`
+                : "No one has completed a yearbook profile yet. Complete yours to be first."}
             </div>
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              {filteredClassmates.map((person) => (
-                <button
-                  key={person.id}
-                  type="button"
-                  onClick={() => openProfileDrawer(person.id)}
-                  className="text-left bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#1E5768] rounded-xl p-3.5 flex flex-col justify-between gap-3 transition-colors cursor-pointer group"
-                >
-                  <div className="space-y-2.5">
-                    <div className="aspect-[4/3] w-full rounded-lg bg-[#DBD3C8]/35 border border-[#CFC6B9] flex flex-col items-center justify-center relative overflow-hidden">
-                      <div className="h-12 w-12 rounded-full bg-[#1E5768] text-white text-sm font-semibold flex items-center justify-center overflow-hidden">
-                        {member &&
-                        person.name.toLowerCase() === member.name.toLowerCase() &&
-                        member.avatarUrl ? (
-                          <img
-                            src={member.avatarUrl}
-                            alt={person.name}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          person.initials
-                        )}
-                      </div>
-                      <span className="mt-1.5 text-[10px] font-medium text-[#64748B]">
-                        {person.firmGroup}
-                      </span>
+              {filteredClassmates.map((person) => {
+                const imageUrl =
+                  person.profilePhotoUrl ?? person.finalYearUrl;
+                return (
+                  <button
+                    key={person.id}
+                    type="button"
+                    onClick={() => openProfileDrawer(person.id)}
+                    className="text-left bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#1E5768] rounded-xl p-3 flex flex-col gap-3 transition-colors cursor-pointer group"
+                  >
+                    <div className="aspect-[4/3] w-full rounded-lg bg-[#DBD3C8]/35 border border-[#CFC6B9] overflow-hidden flex items-center justify-center">
+                      {imageUrl ? (
+                        <img
+                          src={imageUrl}
+                          alt={person.name}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-lg font-semibold text-[#1E5768]">
+                          {person.initials}
+                        </span>
+                      )}
                     </div>
 
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-[#0F172A] group-hover:text-[#1E5768] truncate">
                         {person.name}
                       </p>
-                      <p className="text-[11px] text-[#64748B] truncate">
-                        &ldquo;{person.nickname}&rdquo;
+                      {person.nickname && (
+                        <p className="text-[11px] text-[#64748B] truncate">
+                          &ldquo;{person.nickname}&rdquo;
+                        </p>
+                      )}
+                      <p className="text-[10px] text-[#64748B] tabular-nums truncate">
+                        {person.matricNo}
                       </p>
                     </div>
-                  </div>
 
-                  <div className="pt-2 border-t border-[#E2E8F0] flex items-center gap-1.5 min-w-0">
-                    <Stethoscope
-                      className="h-3 w-3 text-[#1E5768] shrink-0"
-                      strokeWidth={1.75}
-                    />
-                    <span className="text-[11px] font-medium text-[#0F172A] truncate">
-                      {person.specialty}
-                    </span>
-                  </div>
-                </button>
-              ))}
+                    <div className="pt-2 border-t border-[#E2E8F0] flex items-center gap-1.5 min-w-0">
+                      <Stethoscope
+                        className="h-3 w-3 text-[#1E5768] shrink-0"
+                        strokeWidth={1.75}
+                      />
+                      <span className="text-[11px] font-medium text-[#0F172A] truncate">
+                        {person.specialty}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
       ) : (
-        /* FYB Superlatives Ballot */
         <div className="space-y-4 max-w-3xl">
+          {/* Superlatives header */}
           <div className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-[#0F172A]">
-                Class of &apos;26 Superlatives Ballot
+                FYB Superlatives — Nominations
               </h2>
               <p className="text-xs text-[#64748B] tabular-nums">
-                {votedCount} of {totalCategories} categories selected • 84/120 classmates voted
+                {superlatives.categories.length} titles • {totalNominees}{" "}
+                nominations
               </p>
             </div>
 
-            {ballotLocked ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EDF4F6] border border-[#BDD3DA] text-xs font-semibold text-[#1E5768]">
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold ${
+                superlatives.nominationsOpen
+                  ? "bg-[#EDF4F6] border-[#BDD3DA] text-[#1E5768]"
+                  : "bg-[#F8F7F4] border-[#E2E8F0] text-[#64748B]"
+              }`}
+            >
+              {superlatives.nominationsOpen ? (
+                <Unlock className="h-3.5 w-3.5" strokeWidth={1.75} />
+              ) : (
                 <Lock className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>Ballot Submitted &amp; Locked</span>
+              )}
+              <span>
+                {superlatives.nominationsOpen
+                  ? "Nominations open"
+                  : "Nominations closed"}
               </span>
-            ) : (
-              <button
-                type="button"
-                disabled={votedCount < totalCategories}
-                onClick={onSubmitBallot}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1E5768] hover:bg-[#174452] disabled:opacity-45 disabled:pointer-events-none text-white text-xs font-medium transition-colors cursor-pointer"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>Submit Ballot</span>
-              </button>
-            )}
+            </span>
           </div>
 
-          <div className="space-y-3">
-            {superlatives.map((category) => {
-              const selectedNomineeId = votes[category.id];
-              return (
-                <fieldset
+          {superlatives.error && (
+            <div className="rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-red-800">
+              {superlatives.error}
+            </div>
+          )}
+
+          {optionsError && (
+            <div className="rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-red-800">
+              {optionsError}
+            </div>
+          )}
+
+          {/* Chairman controls */}
+          {canManageSuperlatives && (
+            <div className="bg-[#FFFFFF] border border-[#BDD3DA] rounded-xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#0F172A]">
+                    Award committee controls
+                  </h3>
+                  <p className="text-[11px] text-[#64748B]">
+                    Only the Awards committee chair and the class rep see this
+                    panel.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={superlatives.saving}
+                  onClick={() =>
+                    void superlatives.toggleNominations(
+                      !superlatives.nominationsOpen
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#CFC6B9] bg-[#DBD3C8]/45 hover:bg-[#DBD3C8]/70 disabled:opacity-45 text-xs font-semibold text-[#1E5768] cursor-pointer"
+                >
+                  {superlatives.nominationsOpen ? (
+                    <Lock className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  ) : (
+                    <Unlock className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  )}
+                  <span>
+                    {superlatives.nominationsOpen
+                      ? "Close nominations"
+                      : "Open nominations"}
+                  </span>
+                </button>
+              </div>
+
+              <form
+                onSubmit={handleAdminSubmit}
+                className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
+              >
+                <div className="sm:col-span-4">
+                  <label
+                    htmlFor="sup-title"
+                    className="block text-[11px] font-medium text-[#0F172A] mb-1"
+                  >
+                    Title
+                  </label>
+                  <input
+                    id="sup-title"
+                    type="text"
+                    maxLength={80}
+                    value={titleDraft}
+                    onChange={(e) => setTitleDraft(e.target.value)}
+                    placeholder="e.g., Most Likely to Sleep on Call"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#1E5768]"
+                  />
+                </div>
+
+                <div className="sm:col-span-5">
+                  <label
+                    htmlFor="sup-prompt"
+                    className="block text-[11px] font-medium text-[#0F172A] mb-1"
+                  >
+                    Prompt
+                  </label>
+                  <input
+                    id="sup-prompt"
+                    type="text"
+                    maxLength={160}
+                    value={promptDraft}
+                    onChange={(e) => setPromptDraft(e.target.value)}
+                    placeholder="Short description of the award"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#1E5768]"
+                  />
+                </div>
+
+                <div className="sm:col-span-3 flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={superlatives.saving}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1E5768] hover:bg-[#174452] disabled:opacity-45 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>{editingCategoryId ? "Save" : "Add title"}</span>
+                  </button>
+                  {editingCategoryId && (
+                    <button
+                      type="button"
+                      onClick={resetAdminForm}
+                      className="px-2.5 py-2 rounded-lg border border-[#E2E8F0] text-xs font-medium text-[#64748B] hover:text-[#0F172A] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {adminError && (
+                <p className="text-[11px] font-medium text-red-700">
+                  {adminError}
+                </p>
+              )}
+            </div>
+          )}
+
+          {superlatives.loading ? (
+            <div className="space-y-3">
+              {Array.from({ length: 3 }).map((_, index) => (
+                <div
+                  key={index}
+                  className="h-36 rounded-xl bg-[#E2E8F0]/40 animate-pulse"
+                />
+              ))}
+            </div>
+          ) : superlatives.categories.length === 0 ? (
+            <div className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-8 text-center text-xs text-[#64748B]">
+              {canManageSuperlatives
+                ? "No titles yet. Add the first award title above."
+                : "The award committee has not added any titles yet. Check back shortly."}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {superlatives.categories.map((category) => (
+                <section
                   key={category.id}
-                  disabled={ballotLocked}
-                  className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-4 space-y-3 disabled:opacity-90"
+                  className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-4 space-y-3"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <legend className="text-sm font-semibold text-[#0F172A]">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-semibold text-[#0F172A]">
                         {category.title}
-                      </legend>
-                      <p className="text-xs text-[#64748B] mt-0.5">
-                        {category.prompt}
-                      </p>
+                      </h3>
+                      {category.prompt && (
+                        <p className="text-xs text-[#64748B] mt-0.5">
+                          {category.prompt}
+                        </p>
+                      )}
                     </div>
-                    {selectedNomineeId && (
-                      <span className="text-[11px] font-medium text-[#1E5768] shrink-0">
-                        Selected
-                      </span>
+
+                    {canManageSuperlatives && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            startEditCategory(
+                              category.id,
+                              category.title,
+                              category.prompt
+                            )
+                          }
+                          aria-label={`Edit ${category.title}`}
+                          className="p-1.5 rounded-md border border-[#E2E8F0] text-[#64748B] hover:text-[#1E5768] cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteCategory(category.id)}
+                          aria-label={`Delete ${category.title}`}
+                          className="p-1.5 rounded-md border border-[#E2E8F0] text-[#64748B] hover:text-red-700 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        </button>
+                      </div>
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {category.nominees.map((nominee) => {
-                      const isSelected = selectedNomineeId === nominee.id;
-                      return (
-                        <label
-                          key={nominee.id}
-                          className={`flex items-center justify-between gap-2.5 p-2.5 rounded-lg border transition-colors ${
-                            ballotLocked ? "cursor-default" : "cursor-pointer"
-                          } ${
-                            isSelected
-                              ? "bg-[#EDF4F6] border-[#1E5768]"
-                              : "bg-[#F8F7F4]/60 border-[#E2E8F0] hover:border-[#CFC6B9]"
-                          }`}
+                  {category.nominees.length === 0 ? (
+                    <p className="text-xs text-[#64748B] bg-[#F8F7F4] border border-[#E2E8F0] rounded-lg p-3">
+                      No nominees yet.
+                    </p>
+                  ) : (
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {category.nominees.map((nominee) => (
+                        <li
+                          key={nominee.memberId}
+                          className="flex items-center gap-2.5 p-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8F7F4]/60"
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <input
-                              type="radio"
-                              name={category.id}
-                              value={nominee.id}
-                              checked={isSelected}
-                              onChange={() =>
-                                onSelectVote(category.id, nominee.id)
-                              }
-                              className="accent-[#1E5768] h-3.5 w-3.5 shrink-0"
-                            />
-                            <div className="min-w-0">
-                              <p className="text-xs font-semibold text-[#0F172A] truncate">
-                                {nominee.name}
-                              </p>
-                              <p className="text-[11px] text-[#64748B] truncate">
-                                &ldquo;{nominee.nickname}&rdquo; • {nominee.specialty}
-                              </p>
-                            </div>
+                          <span className="h-8 w-8 rounded-full bg-[#DBD3C8]/70 border border-[#CFC6B9] text-[#1E5768] text-[11px] font-semibold flex items-center justify-center shrink-0 overflow-hidden">
+                            {nominee.avatarUrl ? (
+                              <img
+                                src={nominee.avatarUrl}
+                                alt={nominee.name}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              nominee.initials
+                            )}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-[#0F172A] truncate">
+                              {nominee.name}
+                            </p>
+                            <p className="text-[10px] text-[#64748B] tabular-nums truncate">
+                              {nominee.matricNo}
+                            </p>
                           </div>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-              );
-            })}
-          </div>
+                          {canManageSuperlatives && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void superlatives.removeNomineeFromCategory(
+                                  category.id,
+                                  nominee.memberId
+                                )
+                              }
+                              aria-label={`Remove ${nominee.name}`}
+                              className="p-1 rounded-md text-[#64748B] hover:text-red-700 cursor-pointer"
+                            >
+                              <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {superlatives.nominationsOpen ? (
+                    <button
+                      type="button"
+                      onClick={() => void openPicker(category.id)}
+                      disabled={optionsLoading}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#CFC6B9] bg-[#DBD3C8]/45 hover:bg-[#DBD3C8]/70 disabled:opacity-45 text-xs font-semibold text-[#1E5768] cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>Nominate a classmate</span>
+                    </button>
+                  ) : (
+                    <p className="text-[11px] text-[#64748B]">
+                      Nominations are closed.
+                    </p>
+                  )}
+                </section>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Slide-Over Classmate Profile Drawer (Native Top-Layer Dialog) */}
+      {/* Profile editor */}
+      <YearbookProfileDialog
+        open={profileDialogOpen}
+        member={member}
+        profile={myProfile}
+        saving={saving}
+        onClose={() => setProfileDialogOpen(false)}
+        onSave={handleSaveProfile}
+      />
+
+      {/* Nomination picker */}
+      <MemberPickerDialog
+        open={Boolean(pickerCategoryId)}
+        title={pickerCategory?.title ?? ""}
+        members={memberOptions}
+        excludedIds={
+          pickerCategory?.nominees.map((nominee) => nominee.memberId) ?? []
+        }
+        loading={optionsLoading}
+        onClose={() => setPickerCategoryId(null)}
+        onSelect={(memberId) => void handlePickMember(memberId)}
+      />
+
+      {/* Slide-over classmate profile */}
       <dialog
         ref={drawerDialogRef}
         aria-labelledby="profile-drawer-title"
@@ -327,15 +825,12 @@ export function YearbookView({
       >
         {activeProfile && (
           <div className="flex flex-col h-full">
-            {/* Drawer Header */}
             <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between gap-3 bg-[#F8F7F4]">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="h-10 w-10 rounded-full bg-[#1E5768] text-white text-sm font-semibold flex items-center justify-center shrink-0 overflow-hidden">
-                  {member &&
-                  activeProfile.name.toLowerCase() === member.name.toLowerCase() &&
-                  member.avatarUrl ? (
+                <div className="h-11 w-11 rounded-full bg-[#1E5768] text-white text-sm font-semibold flex items-center justify-center shrink-0 overflow-hidden">
+                  {activeProfileImage ? (
                     <img
-                      src={member.avatarUrl}
+                      src={activeProfileImage}
                       alt={activeProfile.name}
                       className="h-full w-full object-cover"
                     />
@@ -351,91 +846,123 @@ export function YearbookView({
                     {activeProfile.name}
                   </h2>
                   <p className="text-xs text-[#64748B] truncate">
-                    &ldquo;{activeProfile.nickname}&rdquo; • {activeProfile.specialty}
+                    {activeProfile.nickname
+                      ? `“${activeProfile.nickname}” • `
+                      : ""}
+                    {activeProfile.specialty}
+                  </p>
+                  <p className="text-[10px] text-[#64748B] tabular-nums">
+                    {activeProfile.matricNo}
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={closeProfileDrawer}
-                aria-label="Close profile drawer"
-                className="p-1.5 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] text-[#64748B] hover:text-[#0F172A] cursor-pointer"
-              >
-                <X className="h-4 w-4" strokeWidth={1.75} />
-              </button>
+
+              <div className="flex items-center gap-1 shrink-0">
+                {activeProfile.id === member.id && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeProfileDrawer();
+                      void refresh();
+                      setProfileDialogOpen(true);
+                    }}
+                    className="p-1.5 rounded-md border border-[#E2E8F0] bg-[#FFFFFF] text-[#1E5768] hover:text-[#174452] cursor-pointer"
+                    aria-label="Edit my yearbook profile"
+                  >
+                    <Pencil className="h-4 w-4" strokeWidth={1.75} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={closeProfileDrawer}
+                  aria-label="Close profile drawer"
+                  className="p-1.5 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] text-[#64748B] hover:text-[#0F172A] cursor-pointer"
+                >
+                  <X className="h-4 w-4" strokeWidth={1.75} />
+                </button>
+              </div>
             </div>
 
-            {/* Drawer Body */}
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
-              {/* Bio */}
               <div>
                 <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] mb-1.5">
                   Clinical Bio &amp; Interests
                 </h3>
                 <p className="text-sm leading-relaxed text-[#0F172A]">
-                  {activeProfile.bio}
+                  {activeProfile.bio || "No bio written yet."}
                 </p>
               </div>
 
-              {/* First Year vs Final Year Photo Comparison Slot */}
               <div>
                 <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] mb-2">
                   First Year vs. Final Year
                 </h3>
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-lg border border-[#E2E8F0] bg-[#F8F7F4] p-2.5 space-y-2">
-                    <div className="aspect-square rounded-md bg-[#DBD3C8]/45 border border-[#CFC6B9] flex flex-col items-center justify-center p-2 text-center">
-                      <span className="text-lg font-semibold text-[#64748B]">
-                        {activeProfile.initials}
-                      </span>
-                      <span className="mt-1 px-1.5 py-0.5 rounded bg-[#FFFFFF] border border-[#E2E8F0] text-[10px] font-medium text-[#64748B]">
-                        {activeProfile.firstYearTag}
-                      </span>
+                  <div className="rounded-lg border border-[#E2E8F0] bg-[#F8F7F4] p-2 space-y-1.5">
+                    <div className="aspect-square rounded-md bg-[#DBD3C8]/45 border border-[#CFC6B9] overflow-hidden flex items-center justify-center">
+                      {activeProfile.firstYearUrl ? (
+                        <img
+                          src={activeProfile.firstYearUrl}
+                          alt={`${activeProfile.name} in first year`}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-lg font-semibold text-[#64748B]">
+                          {activeProfile.initials}
+                        </span>
+                      )}
                     </div>
-                    <p className="text-[11px] text-[#64748B] leading-snug">
-                      {activeProfile.firstYearCaption}
+                    <p className="text-[11px] font-medium text-[#64748B]">
+                      First Year
                     </p>
                   </div>
 
-                  <div className="rounded-lg border border-[#BDD3DA] bg-[#EDF4F6]/60 p-2.5 space-y-2">
-                    <div className="aspect-square rounded-md bg-[#DBD3C8]/65 border border-[#CFC6B9] overflow-hidden relative flex flex-col items-center justify-center p-2 text-center">
-                      <img
-                        src="/Fennec%20Fox%20Doctor%20Portrait%20(1).png"
-                        alt="Final year medical attire reference"
-                        className="absolute inset-0 h-full w-full object-cover opacity-20"
-                      />
-                      <span className="relative z-10 text-lg font-semibold text-[#1E5768]">
-                        {activeProfile.initials}
-                      </span>
-                      <span className="relative z-10 mt-1 px-1.5 py-0.5 rounded bg-[#1E5768] text-[10px] font-medium text-white">
-                        {activeProfile.finalYearTag}
-                      </span>
+                  <div className="rounded-lg border border-[#BDD3DA] bg-[#EDF4F6]/60 p-2 space-y-1.5">
+                    <div className="aspect-square rounded-md bg-[#DBD3C8]/65 border border-[#CFC6B9] overflow-hidden flex items-center justify-center">
+                      {activeProfile.finalYearUrl ? (
+                        <img
+                          src={activeProfile.finalYearUrl}
+                          alt={`${activeProfile.name} in final year`}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-lg font-semibold text-[#1E5768]">
+                          {activeProfile.initials}
+                        </span>
+                      )}
                     </div>
-                    <p className="text-[11px] text-[#0F172A] leading-snug">
-                      {activeProfile.finalYearCaption}
+                    <p className="text-[11px] font-medium text-[#1E5768]">
+                      Final Year
                     </p>
                   </div>
                 </div>
               </div>
 
-              {/* Live Sign-Out Wall */}
               <div className="space-y-3 pt-2 border-t border-[#E2E8F0]">
                 <div className="flex items-center justify-between">
                   <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
                     Sign-Out Wall
                   </h3>
                   <span className="text-[11px] text-[#64748B] tabular-nums">
-                    {activeProfile.signOutWall.length} notes
+                    {notes.length} notes
                   </span>
                 </div>
 
-                {activeProfile.signOutWall.length === 0 ? (
+                {notesLoading ? (
+                  <p className="text-xs text-[#64748B] bg-[#F8F7F4] border border-[#E2E8F0] rounded-lg p-3">
+                    Loading tributes...
+                  </p>
+                ) : notesError ? (
+                  <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+                    {notesError}
+                  </div>
+                ) : notes.length === 0 ? (
                   <p className="text-xs text-[#64748B] bg-[#F8F7F4] border border-[#E2E8F0] rounded-lg p-3">
                     No sign-out tributes yet. Leave the first note below.
                   </p>
                 ) : (
                   <ul className="space-y-2">
-                    {activeProfile.signOutWall.map((entry) => (
+                    {notes.map((entry) => (
                       <li
                         key={entry.id}
                         className="rounded-lg border border-[#E2E8F0] bg-[#F8F7F4] p-3 space-y-1"
@@ -445,7 +972,7 @@ export function YearbookView({
                             {entry.author}
                           </span>
                           <span className="text-[10px] text-[#64748B]">
-                            {entry.timestamp}
+                            {formatRelativeTime(entry.createdAt)}
                           </span>
                         </div>
                         <p className="text-xs text-[#0F172A] leading-relaxed">
@@ -458,13 +985,13 @@ export function YearbookView({
               </div>
             </div>
 
-            {/* Sign-Out Tribute Composer */}
             <form
               onSubmit={handlePostSignOutNote}
               className="p-4 border-t border-[#E2E8F0] bg-[#FFFFFF] flex items-center gap-2"
             >
               <input
                 type="text"
+                maxLength={1000}
                 value={noteInput}
                 onChange={(e) => setNoteInput(e.target.value)}
                 placeholder={`Write a sign-out note for ${activeProfile.name.split(" ")[0]}...`}

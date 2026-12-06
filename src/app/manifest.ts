@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "The Laureates — Class of '26",
-    short_name: "Laureates '26",
+    name: "The Laureates — Class of '25",
+    short_name: "Laureates '25",
     description:
       "Final-year medical school cohort dashboard for Study Vault, Ward Chronicles, Clearance, and Yearbook.",
     start_url: "/",

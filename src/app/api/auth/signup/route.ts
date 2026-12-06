@@ -8,22 +8,31 @@ import {
   MEMBER_COLUMNS,
   type MemberRow,
 } from "@/lib/auth";
-import { findRosterEntry } from "@/lib/roster";
+import {
+  checkRosterEligibility,
+  findRosterByMatric,
+} from "@/lib/roster";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const name = String(body?.name ?? "").trim();
     const email = String(body?.email ?? "").trim().toLowerCase();
-    const matricNo = String(body?.matricNo ?? "").trim().toUpperCase();
+    const matricNo = String(body?.matricNo ?? "").trim();
     const specialty = String(body?.specialty ?? "Internal Medicine").trim();
     const otp = String(body?.otp ?? "").trim();
     const password = String(body?.password ?? "");
     const confirmPassword = String(body?.confirmPassword ?? "");
 
-    if (!name || !email || !matricNo || !password || !confirmPassword || !otp) {
+    if (!email || !matricNo || !password || !confirmPassword || !otp) {
       return NextResponse.json(
         { error: "Complete all required fields and enter your verification OTP." },
+        { status: 400 }
+      );
+    }
+
+    if (!specialty || specialty.toLowerCase() === "other") {
+      return NextResponse.json(
+        { error: "Select or enter your intended specialty." },
         { status: 400 }
       );
     }
@@ -42,29 +51,18 @@ export async function POST(request: Request) {
       );
     }
 
-    const roster = await findRosterEntry(email, matricNo);
+    const roster = await findRosterByMatric(matricNo);
+    const check = checkRosterEligibility(roster, email);
 
-    if (!roster) {
-      return NextResponse.json(
-        {
-          error:
-            "That email and matriculation number are not on the cohort roster.",
-        },
-        { status: 403 }
-      );
+    if (!check.ok) {
+      return NextResponse.json(check.denial, { status: check.denial.status });
     }
 
-    if (roster.claimed_by) {
-      return NextResponse.json(
-        { error: "This roster entry has already been activated. Sign in instead." },
-        { status: 409 }
-      );
-    }
-
+    const entry = check.entry;
     const supabase = await createSupabaseServerClient();
     const { data: verified, error: verifyError } = await supabase.auth.verifyOtp(
       {
-        email,
+        email: entry.email,
         token: otp,
         type: "email",
       }
@@ -97,20 +95,20 @@ export async function POST(request: Request) {
       );
     }
 
-    const displayName = roster.full_name || name;
-    const galaToken = `LAUR-26-${matricNo.replace(/[^A-Z0-9]/g, "")}-GALA`;
+    const displayName = entry.full_name;
+    const galaToken = `LAUR-25-${entry.matric_no.replace(/[^A-Z0-9]/g, "")}-GALA`;
     const admin = createSupabaseAdminClient();
 
     const { data: inserted, error: insertError } = await admin
       .from("members")
       .insert({
         id: user.id,
-        matric_no: roster.matric_no,
-        email,
+        matric_no: entry.matric_no,
+        email: entry.email,
         name: displayName,
         short_name: deriveShortName(displayName),
         initials: deriveInitials(displayName),
-        firm: "Bayero University Kano • Class of '26",
+        firm: "Bayero University Kano • Class of '25",
         specialty,
         role: "member",
         gala_table: "Unassigned",
@@ -121,21 +119,28 @@ export async function POST(request: Request) {
 
     if (insertError || !inserted) {
       await supabase.auth.signOut();
+
+      const alreadyActivated = insertError?.code === "23505";
+      if (insertError && !alreadyActivated) {
+        console.error("Unable to create member profile", insertError);
+      }
+
       return NextResponse.json(
         {
-          error:
-            insertError?.code === "23505"
-              ? "This account has already been activated. Sign in instead."
-              : "Unable to create your member profile. Contact the class rep.",
+          error: alreadyActivated
+            ? "This account has already been activated. Sign in instead."
+            : "Unable to create your member profile. Contact Sabb.",
         },
-        { status: insertError?.code === "23505" ? 409 : 400 }
+        {
+          status: alreadyActivated ? 409 : 400,
+        }
       );
     }
 
     await admin
       .from("roster")
       .update({ claimed_by: user.id })
-      .eq("matric_no", roster.matric_no)
+      .eq("matric_no", entry.matric_no)
       .is("claimed_by", null);
 
     return NextResponse.json(

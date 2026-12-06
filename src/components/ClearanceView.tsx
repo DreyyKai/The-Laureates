@@ -68,7 +68,7 @@ export function ClearanceView({
     onSaveMerch({
       topSize,
       trouserSize,
-      embroideryText: embroideryText.trim() || `${member.shortName} • MBBS '26`,
+      embroideryText: embroideryText.trim() || `${member.shortName} • MBBS '25`,
     });
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2500);
@@ -254,7 +254,7 @@ export function ClearanceView({
                     maxLength={28}
                     value={embroideryText}
                     onChange={(e) => setEmbroideryText(e.target.value)}
-                    placeholder="e.g., A. Okafor • MBBS '26"
+                    placeholder="e.g., A. Okafor • MBBS '25"
                     className="w-full px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-sm text-[#0F172A] focus:outline-none focus:border-[#1E5768]"
                   />
                 </div>
@@ -274,7 +274,7 @@ export function ClearanceView({
                         Pocket Stitch
                       </p>
                       <p className="text-xs font-semibold text-white truncate">
-                        {embroideryText || `${member.shortName} • MBBS '26`}
+                        {embroideryText || `${member.shortName} • MBBS '25`}
                       </p>
                     </div>
                   </div>

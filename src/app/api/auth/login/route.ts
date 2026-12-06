@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { findMemberEmailByMatric } from "@/lib/roster";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import {
+  COHORT_EMAIL_FORM_URL,
+  findActivatedMemberByMatric,
+  findRosterByMatric,
+} from "@/lib/roster";
 import { mapMemberRow, MEMBER_COLUMNS, type MemberRow } from "@/lib/auth";
 
 export async function POST(request: Request) {
@@ -19,11 +24,14 @@ export async function POST(request: Request) {
       );
     }
 
-    let email = identifier.toLowerCase();
+    let email: string;
 
-    if (!identifier.includes("@")) {
-      const memberEmail = await findMemberEmailByMatric(identifier);
-      if (!memberEmail) {
+    if (identifier.includes("@")) {
+      email = identifier.toLowerCase();
+    } else {
+      const roster = await findRosterByMatric(identifier);
+
+      if (!roster) {
         return NextResponse.json(
           {
             error:
@@ -32,7 +40,34 @@ export async function POST(request: Request) {
           { status: 401 }
         );
       }
-      email = memberEmail;
+
+      if (!roster.email) {
+        return NextResponse.json(
+          {
+            error:
+              "Your email is not on the class email list yet. Fill the form, then come back and sign up.",
+            code: "EMAIL_MISSING",
+            actionUrl: COHORT_EMAIL_FORM_URL,
+            actionLabel: "Open the class email form",
+          },
+          { status: 403 }
+        );
+      }
+
+      const member = await findActivatedMemberByMatric(roster.matric_no);
+
+      if (!member) {
+        return NextResponse.json(
+          {
+            error:
+              "Your email is on file, but your account has not been activated yet. Use Sign Up to set a password.",
+            code: "NOT_ACTIVATED",
+          },
+          { status: 403 }
+        );
+      }
+
+      email = member.email;
     }
 
     const supabase = await createSupabaseServerClient();
@@ -49,18 +84,30 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data: row } = await supabase
+    const admin = createSupabaseAdminClient();
+    const { data: row, error: memberError } = await admin
       .from("members")
       .select(MEMBER_COLUMNS)
       .eq("id", authData.user.id)
       .maybeSingle();
+
+    if (memberError) {
+      console.error("Unable to load member profile", memberError);
+      return NextResponse.json(
+        {
+          error:
+            "Unable to load your member profile. Try again in a moment, or contact Sabb if it keeps happening.",
+        },
+        { status: 500 }
+      );
+    }
 
     if (!row) {
       await supabase.auth.signOut();
       return NextResponse.json(
         {
           error:
-            "Your member profile is missing. Contact the class rep to finish activation.",
+            "Your member profile is missing. Contact Sabb to finish activation.",
         },
         { status: 403 }
       );

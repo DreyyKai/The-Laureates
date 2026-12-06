@@ -13,24 +13,24 @@ export function getSupabaseUrl(): string {
 }
 
 /**
- * Accepts either the legacy anon key or the newer publishable key.
+ * Accepts the publishable key or the legacy anon key.
  * This value is safe to expose to the browser.
  */
 export function getSupabaseAnonKey(): string {
   return required(
-    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
-      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (or NEXT_PUBLIC_SUPABASE_ANON_KEY)",
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   );
 }
 
 /**
- * Server-only. Accepts either the legacy service role key or the newer secret key.
+ * Server-only. Accepts the secret key or the legacy service role key.
  * Never import this from a client component.
  */
 export function getSupabaseServiceRoleKey(): string {
   return required(
-    "SUPABASE_SERVICE_ROLE_KEY",
-    process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SECRET_KEY
+    "SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY)",
+    process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY
   );
 }

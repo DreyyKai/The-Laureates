@@ -14,21 +14,11 @@ import {
   ShieldCheck,
   UserPlus,
 } from "lucide-react";
+import { SPECIALTIES } from "@/data/specialties";
 
 interface AuthViewProps {
   initialMode: "login" | "signup";
 }
-
-const SPECIALTIES = [
-  "Internal Medicine",
-  "Cardiothoracic Surgery",
-  "Obstetrics & Gynecology",
-  "Pediatrics",
-  "Public Health",
-  "Neurosurgery",
-  "Emergency Medicine",
-  "Radiology",
-];
 
 export function AuthView({ initialMode }: AuthViewProps) {
   const router = useRouter();
@@ -36,6 +26,10 @@ export function AuthView({ initialMode }: AuthViewProps) {
   const [loading, setLoading] = useState(false);
   const [sendingOtp, setSendingOtp] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorAction, setErrorAction] = useState<{
+    url: string;
+    label: string;
+  } | null>(null);
   const [otpNotice, setOtpNotice] = useState<string | null>(null);
 
   // Login fields
@@ -44,10 +38,10 @@ export function AuthView({ initialMode }: AuthViewProps) {
   const [showLoginPassword, setShowLoginPassword] = useState(false);
 
   // Signup fields
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [matricNo, setMatricNo] = useState("");
   const [specialty, setSpecialty] = useState(SPECIALTIES[0]);
+  const [otherSpecialty, setOtherSpecialty] = useState("");
   const [otp, setOtp] = useState("");
   const [signupPassword, setSignupPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -57,6 +51,7 @@ export function AuthView({ initialMode }: AuthViewProps) {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setErrorAction(null);
     setLoading(true);
 
     try {
@@ -68,6 +63,14 @@ export function AuthView({ initialMode }: AuthViewProps) {
       const data = await res.json();
       if (!res.ok) {
         setError(data?.error || "Authentication failed.");
+        setErrorAction(
+          data?.actionUrl
+            ? {
+                url: data.actionUrl,
+                label: data.actionLabel || "Open link",
+              }
+            : null
+        );
         setLoading(false);
         return;
       }
@@ -81,6 +84,7 @@ export function AuthView({ initialMode }: AuthViewProps) {
 
   const handleSendOtp = async () => {
     setError(null);
+    setErrorAction(null);
     setOtpNotice(null);
 
     if (!email.trim() || !matricNo.trim()) {
@@ -101,10 +105,22 @@ export function AuthView({ initialMode }: AuthViewProps) {
       const data = await res.json();
       if (!res.ok) {
         setError(data?.error || "Unable to send verification OTP.");
+        setErrorAction(
+          data?.actionUrl
+            ? {
+                url: data.actionUrl,
+                label: data.actionLabel || "Open link",
+              }
+            : null
+        );
         setSendingOtp(false);
         return;
       }
-      setOtpNotice(`OTP sent to ${data.destination}.`);
+      setOtpNotice(
+        `OTP sent to ${data.destination}${
+          data.fullName ? ` for ${data.fullName}` : ""
+        }.`
+      );
       setSendingOtp(false);
     } catch {
       setError("Network error while sending OTP.");
@@ -115,9 +131,18 @@ export function AuthView({ initialMode }: AuthViewProps) {
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setErrorAction(null);
 
     if (signupPassword !== confirmPassword) {
       setError("Passwords do not match.");
+      return;
+    }
+
+    const specialtyValue =
+      specialty === "Other" ? otherSpecialty.trim() : specialty;
+
+    if (!specialtyValue) {
+      setError("Enter your intended specialty.");
       return;
     }
 
@@ -127,10 +152,9 @@ export function AuthView({ initialMode }: AuthViewProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name,
           email,
           matricNo,
-          specialty,
+          specialty: specialtyValue,
           otp,
           password: signupPassword,
           confirmPassword,
@@ -139,6 +163,14 @@ export function AuthView({ initialMode }: AuthViewProps) {
       const data = await res.json();
       if (!res.ok) {
         setError(data?.error || "Unable to activate account.");
+        setErrorAction(
+          data?.actionUrl
+            ? {
+                url: data.actionUrl,
+                label: data.actionLabel || "Open link",
+              }
+            : null
+        );
         setLoading(false);
         return;
       }
@@ -169,7 +201,7 @@ export function AuthView({ initialMode }: AuthViewProps) {
             className="h-7 w-auto object-contain"
           />
           <span className="text-xs font-bold uppercase tracking-wider text-[#1E5768]">
-            BUK • Class of &apos;26
+            BUK • Class of &apos;25
           </span>
         </div>
       </header>
@@ -206,10 +238,20 @@ export function AuthView({ initialMode }: AuthViewProps) {
             <div className="space-y-1.5 text-[11px] text-[#64748B]">
               <div className="flex items-center gap-1.5 text-[#1E5768] font-medium">
                 <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>Signed session cookie • Offline PWA ready</span>
+                <span>Supabase session • Offline PWA ready</span>
               </div>
               <p>
-                Verify via a one-time OTP sent to your registered email address.
+                Verify via a one-time OTP sent to the email on your class
+                record.
+              </p>
+              <p>
+                Need help?{" "}
+                <a
+                  href="mailto:thelaureates2025@gmail.com"
+                  className="font-medium text-[#1E5768] underline underline-offset-2"
+                >
+                  thelaureates2025@gmail.com
+                </a>
               </p>
             </div>
           </div>
@@ -229,6 +271,7 @@ export function AuthView({ initialMode }: AuthViewProps) {
                 onClick={() => {
                   setMode("login");
                   setError(null);
+                  setErrorAction(null);
                   setOtpNotice(null);
                 }}
                 className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
@@ -247,6 +290,7 @@ export function AuthView({ initialMode }: AuthViewProps) {
                 onClick={() => {
                   setMode("signup");
                   setError(null);
+                  setErrorAction(null);
                 }}
                 className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                   mode === "signup"
@@ -264,7 +308,18 @@ export function AuthView({ initialMode }: AuthViewProps) {
                 role="alert"
                 className="px-3.5 py-2.5 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-800"
               >
-                {error}
+                <p>{error}</p>
+                {errorAction && (
+                  <a
+                    href={errorAction.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-1.5 inline-flex items-center gap-1 font-semibold underline underline-offset-2"
+                  >
+                    {errorAction.label}
+                    <ArrowRight className="h-3 w-3" strokeWidth={1.75} />
+                  </a>
+                )}
               </div>
             )}
 
@@ -292,7 +347,7 @@ export function AuthView({ initialMode }: AuthViewProps) {
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="CLS/20/MBB/00042 or sabb@sabbmail.com"
+                    placeholder="CLS/20/MBB/00042 or member@gmail.com"
                     className="w-full px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-sm text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#1E5768]"
                   />
                 </div>
@@ -344,24 +399,13 @@ export function AuthView({ initialMode }: AuthViewProps) {
               </form>
             ) : (
               <form onSubmit={handleSignup} className="space-y-3">
+                <p className="text-[11px] leading-relaxed text-[#64748B]">
+                  Use the matriculation number and email you submitted to the
+                  class email form. Your name is taken from the official class
+                  list.
+                </p>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="signup-name"
-                      className="block text-xs font-medium text-[#0F172A] mb-1"
-                    >
-                      Full Name
-                    </label>
-                    <input
-                      id="signup-name"
-                      type="text"
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="e.g., Emeka Eze"
-                      className="w-full px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#1E5768]"
-                    />
-                  </div>
                   <div>
                     <label
                       htmlFor="signup-matric"
@@ -379,9 +423,6 @@ export function AuthView({ initialMode }: AuthViewProps) {
                       className="w-full px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] uppercase focus:outline-none focus:border-[#1E5768]"
                     />
                   </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label
                       htmlFor="signup-email"
@@ -395,30 +436,46 @@ export function AuthView({ initialMode }: AuthViewProps) {
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="sabb@sabbmail.com"
+                      placeholder="member@gmail.com"
                       className="w-full px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#1E5768]"
                     />
                   </div>
-                  <div>
-                    <label
-                      htmlFor="signup-specialty"
-                      className="block text-xs font-medium text-[#0F172A] mb-1"
-                    >
-                      Intended Specialty
-                    </label>
-                    <select
-                      id="signup-specialty"
-                      value={specialty}
-                      onChange={(e) => setSpecialty(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#1E5768]"
-                    >
-                      {SPECIALTIES.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="signup-specialty"
+                    className="block text-xs font-medium text-[#0F172A] mb-1"
+                  >
+                    Intended Specialty
+                  </label>
+                  <select
+                    id="signup-specialty"
+                    value={specialty}
+                    onChange={(e) => setSpecialty(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#1E5768]"
+                  >
+                    {SPECIALTIES.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                    <option value="Other">Other (type your specialty)</option>
+                  </select>
+
+                  {specialty === "Other" && (
+                    <input
+                      id="signup-specialty-other"
+                      type="text"
+                      required
+                      maxLength={80}
+                      value={otherSpecialty}
+                      onChange={(e) => setOtherSpecialty(e.target.value)}
+                      aria-label="Your intended specialty"
+                      placeholder="Type your intended specialty"
+                      className="mt-2 w-full px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#1E5768]"
+                    />
+                  )}
                 </div>
 
                 {/* Email OTP Verification Input */}

@@ -1,4 +1,4 @@
-const CACHE_NAME = "laureates-26-v6";
+const CACHE_NAME = "laureates-25-v7";
 const CORE_ASSETS = [
   "/manifest.webmanifest",
   "/laureates-logo-teal.svg",

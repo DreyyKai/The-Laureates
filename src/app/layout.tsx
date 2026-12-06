@@ -16,11 +16,11 @@ export const metadata: Metadata = {
   title: "The Laureates — Bayero University Kano",
   description:
     "The Laureates, Bayero University Kano final-year medical school cohort dashboard and portal.",
-  applicationName: "Laureates '26",
+  applicationName: "Laureates '25",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Laureates '26",
+    title: "Laureates '25",
   },
   icons: {
     icon: "/laureates-logo-teal.svg",

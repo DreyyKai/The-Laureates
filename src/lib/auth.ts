@@ -1,5 +1,7 @@
 import type { User } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import type { CommitteeMembership } from "@/types/dashboard";
 
 export interface AuthenticatedMember {
   id: string;
@@ -13,6 +15,10 @@ export interface AuthenticatedMember {
   galaTable: string;
   galaToken: string;
   role: "member" | "rep";
+  avatarPath?: string;
+  nickname?: string;
+  clinicalBio?: string;
+  committees?: CommitteeMembership[];
   issuedAt: number;
 }
 
@@ -29,11 +35,13 @@ export interface MemberRow {
   gala_table: string | null;
   gala_token: string | null;
   avatar_path: string | null;
+  nickname: string | null;
+  clinical_bio: string | null;
   created_at: string;
 }
 
 export const MEMBER_COLUMNS =
-  "id, matric_no, email, name, short_name, initials, firm, specialty, role, gala_table, gala_token, avatar_path, created_at";
+  "id, matric_no, email, name, short_name, initials, firm, specialty, role, gala_table, gala_token, avatar_path, nickname, clinical_bio, created_at";
 
 export function mapMemberRow(
   row: MemberRow,
@@ -51,6 +59,9 @@ export function mapMemberRow(
     galaTable: row.gala_table ?? "Unassigned",
     galaToken: row.gala_token ?? "",
     role: row.role === "rep" ? "rep" : "member",
+    avatarPath: row.avatar_path ?? undefined,
+    nickname: row.nickname ?? undefined,
+    clinicalBio: row.clinical_bio ?? undefined,
     issuedAt: user?.created_at
       ? Date.parse(user.created_at)
       : Date.parse(row.created_at),
@@ -70,13 +81,58 @@ export async function getAuthenticatedMember(): Promise<AuthenticatedMember | nu
 
   if (error || !user) return null;
 
-  const { data: row } = await supabase
+  // The browser role only has column-level access to public profile fields,
+  // so the private fields (email, gala token) are read server-side.
+  const admin = createSupabaseAdminClient();
+  const { data: row, error: rowError } = await admin
     .from("members")
     .select(MEMBER_COLUMNS)
     .eq("id", user.id)
     .maybeSingle();
 
-  return row ? mapMemberRow(row as MemberRow, user) : null;
+  if (rowError) {
+    console.error("Unable to load member profile", rowError);
+    return null;
+  }
+
+  if (!row) return null;
+
+  const { data: committeeRows, error: committeeError } = await admin
+    .from("committee_members")
+    .select("is_chair, committee:committees ( slug, name )")
+    .eq("member_id", user.id);
+
+  if (committeeError) {
+    console.error("Unable to load committee roles", committeeError);
+  }
+
+  const committees: CommitteeMembership[] = (
+    (committeeRows ?? []) as unknown as {
+      is_chair: boolean;
+      committee:
+        | { slug: string; name: string }
+        | { slug: string; name: string }[]
+        | null;
+    }[]
+  )
+    .map((committeeRow) => {
+      const committee = Array.isArray(committeeRow.committee)
+        ? committeeRow.committee[0] ?? null
+        : committeeRow.committee;
+      return committee
+        ? {
+            slug: committee.slug,
+            name: committee.name,
+            isChair: Boolean(committeeRow.is_chair),
+          }
+        : null;
+    })
+    .filter((committee): committee is CommitteeMembership => committee !== null);
+
+  return {
+    ...mapMemberRow(row as MemberRow, user),
+    committees,
+  };
 }
 
 export function deriveInitials(fullName: string): string {

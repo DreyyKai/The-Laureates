@@ -12,6 +12,7 @@ import {
   Stethoscope,
 } from "lucide-react";
 import type { DashboardMember, TabId } from "@/types/dashboard";
+import { COHORT_META } from "@/data/classData";
 
 interface HubViewProps {
   member: DashboardMember;
@@ -238,7 +239,7 @@ export function HubView({ member, onNavigateTab }: HubViewProps) {
               The Laureates • Bayero University Kano MBBS/BDS Cohort
             </span>
             <span className="font-medium text-[#1E5768] tabular-nums">
-              120 Graduating Members
+              {COHORT_META.totalStudents} Graduating Members
             </span>
           </div>
         </div>

@@ -1,57 +1,42 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { findRosterEntry } from "@/lib/roster";
-
-function maskEmail(email: string): string {
-  const [local, domain] = email.split("@");
-  if (!local || !domain) return email;
-  const visible = local.slice(0, Math.min(2, local.length));
-  return `${visible}***@${domain}`;
-}
+import {
+  checkRosterEligibility,
+  findRosterByMatric,
+  maskEmail,
+} from "@/lib/roster";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const email = String(body?.email ?? "").trim().toLowerCase();
-    const matricNo = String(body?.matricNo ?? "").trim().toUpperCase();
+    const matricNo = String(body?.matricNo ?? "").trim();
 
     if (!email || !matricNo) {
       return NextResponse.json(
-        { error: "Enter your email and matriculation number before requesting an OTP." },
+        {
+          error:
+            "Enter your email and matriculation number before requesting an OTP.",
+        },
         { status: 400 }
       );
     }
 
-    const roster = await findRosterEntry(email, matricNo);
+    const roster = await findRosterByMatric(matricNo);
+    const check = checkRosterEligibility(roster, email);
 
-    if (!roster) {
-      return NextResponse.json(
-        {
-          error:
-            "That email and matriculation number are not on the cohort roster.",
-        },
-        { status: 403 }
-      );
-    }
-
-    if (roster.claimed_by) {
-      return NextResponse.json(
-        {
-          error:
-            "This roster entry has already been activated. Sign in instead.",
-        },
-        { status: 409 }
-      );
+    if (!check.ok) {
+      return NextResponse.json(check.denial, { status: check.denial.status });
     }
 
     const supabase = await createSupabaseServerClient();
     const { error } = await supabase.auth.signInWithOtp({
-      email,
+      email: check.entry.email,
       options: {
         shouldCreateUser: true,
         data: {
-          full_name: roster.full_name,
-          matric_no: roster.matric_no,
+          full_name: check.entry.full_name,
+          matric_no: check.entry.matric_no,
         },
       },
     });
@@ -69,7 +54,11 @@ export async function POST(request: Request) {
       );
     }
 
-    return NextResponse.json({ ok: true, destination: maskEmail(email) });
+    return NextResponse.json({
+      ok: true,
+      destination: maskEmail(check.entry.email),
+      fullName: check.entry.full_name,
+    });
   } catch {
     return NextResponse.json(
       { error: "Unable to send verification OTP." },

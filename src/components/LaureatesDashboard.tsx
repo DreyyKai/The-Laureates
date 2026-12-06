@@ -1,22 +1,19 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import type {
-  ClassmateProfile,
   ClearanceItem,
   DashboardMember,
-  FeedPost,
   MerchPreferences,
   TabId,
 } from "@/types/dashboard";
 import {
-  CURRENT_USER,
-  INITIAL_CLASSMATES,
   INITIAL_CLEARANCE_ITEMS,
-  INITIAL_FEED_POSTS,
   INITIAL_MERCH_PREFS,
-  SUPERLATIVE_CATEGORIES,
 } from "@/data/classData";
+import { getSignedUrl, removeImage, uploadImage } from "@/lib/storage";
+import { setMyAvatar } from "@/lib/dashboard/yearbook";
 import { PwaRegistrar } from "./PwaRegistrar";
 import { AppShell } from "./AppShell";
 import { HubView } from "./HubView";
@@ -25,59 +22,84 @@ import { ClearanceView } from "./ClearanceView";
 import { YearbookView } from "./YearbookView";
 
 interface LaureatesDashboardProps {
-  member?: DashboardMember;
+  member: DashboardMember;
 }
 
-export function LaureatesDashboard({
-  member = CURRENT_USER,
-}: LaureatesDashboardProps) {
+export function LaureatesDashboard({ member }: LaureatesDashboardProps) {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabId>("hub");
   const [pwaStatus, setPwaStatus] = useState({ online: true, swReady: false });
-  const [avatarUrl, setAvatarUrl] = useState<string | undefined>(member.avatarUrl);
+  const [avatarPath, setAvatarPath] = useState<string | undefined>(
+    member.avatarPath
+  );
+  const [avatarUrl, setAvatarUrl] = useState<string | undefined>();
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(`laureates_avatar_${member.id}`);
-      if (saved) setAvatarUrl(saved);
-    } catch {}
-  }, [member.id]);
+    setAvatarPath(member.avatarPath);
+  }, [member.avatarPath]);
 
-  const handleUpdateAvatar = useCallback(
-    (nextUrl: string | undefined) => {
-      setAvatarUrl(nextUrl);
+  useEffect(() => {
+    let cancelled = false;
+    if (!avatarPath) {
+      setAvatarUrl(undefined);
+      return;
+    }
+
+    void getSignedUrl(avatarPath).then((url) => {
+      if (!cancelled) setAvatarUrl(url);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [avatarPath]);
+
+  const handleUploadAvatar = useCallback(
+    async (file: File) => {
+      const path = await uploadImage(member.id, "profile", file);
+      const previous = avatarPath;
+
       try {
-        const key = `laureates_avatar_${member.id}`;
-        if (nextUrl) window.localStorage.setItem(key, nextUrl);
-        else window.localStorage.removeItem(key);
-      } catch {}
+        await setMyAvatar(path);
+        setAvatarPath(path);
+        setAvatarUrl(await getSignedUrl(path));
+        router.refresh();
+        if (previous && previous !== path) {
+          await removeImage(previous);
+        }
+      } catch (error) {
+        await removeImage(path);
+        throw error;
+      }
     },
-    [member.id]
+    [member.id, avatarPath, router]
   );
+
+  const handleRemoveAvatar = useCallback(async () => {
+    const previous = avatarPath;
+    await setMyAvatar(null);
+    setAvatarPath(undefined);
+    setAvatarUrl(undefined);
+    router.refresh();
+    if (previous) {
+      await removeImage(previous);
+    }
+  }, [avatarPath, router]);
 
   const activeMember: DashboardMember = {
     ...member,
+    avatarPath,
     avatarUrl,
   };
 
-  // Feed state
-  const [posts, setPosts] = useState<FeedPost[]>(INITIAL_FEED_POSTS);
-
-  // Clearance state
+  // Clearance state (still mock-backed in this batch)
   const [clearanceItems, setClearanceItems] = useState<ClearanceItem[]>(
     INITIAL_CLEARANCE_ITEMS
   );
   const [merchPrefs, setMerchPrefs] = useState<MerchPreferences>({
     ...INITIAL_MERCH_PREFS,
-    embroideryText: `${member.shortName} • MBBS '26`,
+    embroideryText: `${member.shortName} • MBBS '25`,
   });
-
-  // Yearbook state
-  const [classmates, setClassmates] =
-    useState<ClassmateProfile[]>(INITIAL_CLASSMATES);
-  const [superlativeVotes, setSuperlativeVotes] = useState<
-    Record<string, string>
-  >({});
-  const [ballotLocked, setBallotLocked] = useState(false);
 
   const handleStatusChange = useCallback(
     (status: { online: boolean; swReady: boolean }) => {
@@ -86,55 +108,6 @@ export function LaureatesDashboard({
     []
   );
 
-  // Feed handlers
-  const handleAddPost = (newPost: FeedPost) => {
-    setPosts((prev) => [newPost, ...prev]);
-  };
-
-  const handleToggleReaction = (postId: string, kind: "heart" | "laugh") => {
-    setPosts((prev) =>
-      prev.map((post) => {
-        if (post.id !== postId) return post;
-        if (kind === "heart") {
-          const next = !post.heartedByMe;
-          return {
-            ...post,
-            heartedByMe: next,
-            hearts: post.hearts + (next ? 1 : -1),
-          };
-        }
-        const next = !post.laughedByMe;
-        return {
-          ...post,
-          laughedByMe: next,
-          laughs: post.laughs + (next ? 1 : -1),
-        };
-      })
-    );
-  };
-
-  const handleAddComment = (postId: string, text: string) => {
-    setPosts((prev) =>
-      prev.map((post) => {
-        if (post.id !== postId) return post;
-        return {
-          ...post,
-          comments: [
-            ...post.comments,
-            {
-              id: `c-${Date.now()}`,
-              author: member.name,
-              initials: member.initials,
-              text,
-              timestamp: "Just now",
-            },
-          ],
-        };
-      })
-    );
-  };
-
-  // Clearance handlers
   const handlePayAllPending = () => {
     const today = new Date().toLocaleDateString("en-GB", {
       day: "2-digit",
@@ -156,43 +129,6 @@ export function LaureatesDashboard({
     );
   };
 
-  // Yearbook handlers
-  const handleAddSignOutNote = (classmateId: string, note: string) => {
-    setClassmates((prev) =>
-      prev.map((person) => {
-        if (person.id !== classmateId) return person;
-        return {
-          ...person,
-          signOutWall: [
-            {
-              id: `sw-${Date.now()}`,
-              author: member.name,
-              initials: member.initials,
-              note,
-              timestamp: "Just now",
-            },
-            ...person.signOutWall,
-          ],
-        };
-      })
-    );
-  };
-
-  const handleSelectVote = (categoryId: string, nomineeId: string) => {
-    if (ballotLocked) return;
-    setSuperlativeVotes((prev) => ({
-      ...prev,
-      [categoryId]: nomineeId,
-    }));
-  };
-
-  const handleSubmitBallot = () => {
-    if (Object.keys(superlativeVotes).length < SUPERLATIVE_CATEGORIES.length) {
-      return;
-    }
-    setBallotLocked(true);
-  };
-
   return (
     <>
       <PwaRegistrar onStatusChange={handleStatusChange} />
@@ -202,21 +138,14 @@ export function LaureatesDashboard({
         online={pwaStatus.online}
         swReady={pwaStatus.swReady}
         member={activeMember}
-        onUpdateAvatar={handleUpdateAvatar}
+        onUploadAvatar={handleUploadAvatar}
+        onRemoveAvatar={handleRemoveAvatar}
       >
         {activeTab === "hub" && (
           <HubView member={activeMember} onNavigateTab={setActiveTab} />
         )}
 
-        {activeTab === "feed" && (
-          <FeedView
-            member={activeMember}
-            posts={posts}
-            onAddPost={handleAddPost}
-            onToggleReaction={handleToggleReaction}
-            onAddComment={handleAddComment}
-          />
-        )}
+        {activeTab === "feed" && <FeedView member={activeMember} />}
 
         {activeTab === "clearance" && (
           <ClearanceView
@@ -231,13 +160,7 @@ export function LaureatesDashboard({
         {activeTab === "yearbook" && (
           <YearbookView
             member={activeMember}
-            classmates={classmates}
-            superlatives={SUPERLATIVE_CATEGORIES}
-            votes={superlativeVotes}
-            ballotLocked={ballotLocked}
-            onAddSignOutNote={handleAddSignOutNote}
-            onSelectVote={handleSelectVote}
-            onSubmitBallot={handleSubmitBallot}
+            onAvatarUpdated={() => router.refresh()}
           />
         )}
       </AppShell>
