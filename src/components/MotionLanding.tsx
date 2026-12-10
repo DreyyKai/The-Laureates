@@ -20,12 +20,6 @@ const MILESTONE_PHOTOS: {
   alt: string;
 }[] = [
   {
-    src: "/class-photos/100l-matriculation-1.webp",
-    year: "100L",
-    caption: "Matriculation",
-    alt: "The Laureates at 100 level matriculation",
-  },
-  {
     src: "/class-photos/100l-matriculation-2.webp",
     year: "100L",
     caption: "Matriculation",
@@ -36,6 +30,12 @@ const MILESTONE_PHOTOS: {
     year: "100L",
     caption: "Matriculation",
     alt: "The Laureates at the 100 level matriculation",
+  },
+  {
+    src: "/class-photos/100l-matriculation-1.webp",
+    year: "100L",
+    caption: "Orientation",
+    alt: "The Laureates at their 100 level orientation",
   },
   {
     src: "/class-photos/100l-dentistry-prof-suleiman.webp",
@@ -99,7 +99,7 @@ const MILESTONE_PHOTOS: {
   },
   {
     src: "/class-photos/500l-torrey-home.webp",
-    year: "500L",
+    year: "400L",
     caption: "Torrey Home visit",
     alt: "The Laureates visiting Torrey Home for Handicapped Children in Kano",
   },

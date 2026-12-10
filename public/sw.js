@@ -1,12 +1,11 @@
-const CACHE_NAME = "laureates-25-v7";
+const CACHE_NAME = "laureates-25-v8";
 const CORE_ASSETS = [
   "/manifest.webmanifest",
   "/laureates-logo-teal.svg",
   "/laureates-logo-black.svg",
   "/Fennec%20Fox%20Doctor%20Portrait%20(1).png",
   "/image_f5e862cc.jpg",
-  "/icon-192.svg",
-  "/icon-512.svg",
+  "/laureates-app-icon.svg",
 ];
 
 self.addEventListener("install", (event) => {

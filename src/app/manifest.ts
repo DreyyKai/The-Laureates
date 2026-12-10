@@ -1,5 +1,11 @@
 import type { MetadataRoute } from "next";
 
+const classIcon = {
+  src: "/laureates-app-icon.svg",
+  sizes: "any",
+  type: "image/svg+xml",
+};
+
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "The Laureates — Class of '25",
@@ -12,18 +18,8 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#1E5768",
     orientation: "portrait",
     icons: [
-      {
-        src: "/laureates-logo-teal.svg",
-        sizes: "any",
-        type: "image/svg+xml",
-        purpose: "any",
-      },
-      {
-        src: "/icon-512.svg",
-        sizes: "512x512",
-        type: "image/svg+xml",
-        purpose: "maskable",
-      },
+      { ...classIcon, purpose: "any" },
+      { ...classIcon, purpose: "maskable" },
     ],
   };
 }

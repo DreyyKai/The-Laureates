@@ -23,8 +23,8 @@ export const metadata: Metadata = {
     title: "Laureates '25",
   },
   icons: {
-    icon: "/laureates-logo-teal.svg",
-    apple: "/laureates-logo-teal.svg",
+    icon: { url: "/laureates-logo-teal.svg", sizes: "any", type: "image/svg+xml" },
+    apple: { url: "/laureates-app-icon.svg", sizes: "any", type: "image/svg+xml" },
   },
 };
 
