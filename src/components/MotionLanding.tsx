@@ -92,16 +92,16 @@ const MILESTONE_PHOTOS: {
     alt: "The Laureates during the 300 level exam period",
   },
   {
-    src: "/class-photos/500l-prof-hadiza-acephap.webp",
-    year: "500L",
-    caption: "With Prof. Hadiza Galadanci • ACEPHAP",
-    alt: "The Laureates with Professor Hadiza Galadanci at ACEPHAP",
-  },
-  {
     src: "/class-photos/500l-torrey-home.webp",
     year: "400L",
     caption: "Torrey Home visit",
     alt: "The Laureates visiting Torrey Home for Handicapped Children in Kano",
+  },
+  {
+    src: "/class-photos/500l-prof-hadiza-acephap.webp",
+    year: "500L",
+    caption: "With Prof. Hadiza Galadanci • ACEPHAP",
+    alt: "The Laureates with Professor Hadiza Galadanci at ACEPHAP",
   },
   {
     src: "/class-photos/500l-sickle-cell-day-1.webp",

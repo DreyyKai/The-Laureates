@@ -1,4 +1,4 @@
-const CACHE_NAME = "laureates-25-v8";
+const CACHE_NAME = "laureates-25-v9";
 const CORE_ASSETS = [
   "/manifest.webmanifest",
   "/laureates-logo-teal.svg",
@@ -9,57 +9,70 @@ const CORE_ASSETS = [
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(CORE_ASSETS))
-      .then(() => self.skipWaiting())
+  const cachePromise = caches.open(CACHE_NAME);
+  const downloads = CORE_ASSETS.map((asset) =>
+    cachePromise.then((cache) => cache.add(asset))
   );
+  // Activate the update even if an optional image or icon failed to download.
+  event.waitUntil(Promise.allSettled(downloads).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) =>
-        Promise.all(
-          keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
-        )
-      )
+      .catch(() => [])
+      .then((keys) => {
+        const oldCaches = keys.filter(
+          (key) =>
+            key === "laureates-26-v6" ||
+            (key.startsWith("laureates-25-v") && key !== CACHE_NAME)
+        );
+        return Promise.allSettled(oldCaches.map((key) => caches.delete(key)));
+      })
       .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return;
-  const url = new URL(event.request.url);
+  const { request } = event;
+  // Let the browser handle page loads and authentication redirects directly.
+  if (
+    request.mode === "navigate" ||
+    request.method !== "GET" ||
+    request.headers.has("range")
+  ) {
+    return;
+  }
+
+  const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        const isHtml =
-          event.request.mode === "navigate" ||
-          (response.headers.get("content-type") || "").includes("text/html");
-        if (response.ok && !isHtml) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return response;
-      })
-      .catch(async () => {
-        const cached = await caches.match(event.request);
-        if (cached) return cached;
-        if (event.request.mode === "navigate") {
-          return new Response(
-            "You are offline. Reconnect to load the portal.",
-            {
-              status: 503,
-              headers: { "Content-Type": "text/plain; charset=utf-8" },
-            }
-          );
-        }
-        return Response.error();
-      })
-  );
+  const isStaticAsset =
+    CORE_ASSETS.includes(url.pathname) ||
+    url.pathname.startsWith("/_next/static/") ||
+    url.pathname.startsWith("/class-photos/") ||
+    url.pathname.startsWith("/vendor/") ||
+    url.pathname === "/laureates_kling_without_sound.mp4";
+  if (isStaticAsset) event.respondWith(fetchAsset(event));
 });
+
+async function fetchAsset(event) {
+  const { request } = event;
+  let response;
+  try {
+    response = await fetch(request);
+  } catch {
+    const cached = await caches.match(request, { cacheName: CACHE_NAME });
+    return cached || Response.error();
+  }
+
+  const isHtml = response.headers.get("content-type")?.includes("text/html");
+  if (response.status === 200 && !response.redirected && !isHtml) {
+    const copy = response.clone();
+    event.waitUntil(
+      caches.open(CACHE_NAME).then((cache) => cache.put(request, copy))
+    );
+  }
+  return response;
+}
