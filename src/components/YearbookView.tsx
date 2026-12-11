@@ -5,6 +5,8 @@ import {
   Award,
   CheckCircle2,
   CircleDashed,
+  Eye,
+  EyeOff,
   Lock,
   Pencil,
   Plus,
@@ -14,6 +16,7 @@ import {
   Trash2,
   Unlock,
   Users,
+  Vote,
   X,
 } from "lucide-react";
 import type {
@@ -22,8 +25,9 @@ import type {
   SignOutNote,
 } from "@/types/dashboard";
 import { COHORT_META } from "@/data/classData";
-import { formatRelativeTime } from "@/lib/format";
+import { formatCompactName, formatRelativeTime } from "@/lib/format";
 import { fetchMemberOptions } from "@/lib/dashboard/members";
+import { normalizeSignOutNote } from "@/lib/dashboard/yearbook";
 import { useYearbook } from "@/hooks/useYearbook";
 import type { SaveProfileInput } from "@/hooks/useYearbook";
 import { useSuperlatives } from "@/hooks/useSuperlatives";
@@ -66,7 +70,7 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
     loadNotes,
     addNote,
   } = useYearbook(member);
-  const superlatives = useSuperlatives();
+  const superlatives = useSuperlatives(member.id);
 
   const [subTab, setSubTab] = useState<"directory" | "superlatives">(
     "directory"
@@ -77,11 +81,15 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
   const [notes, setNotes] = useState<SignOutNote[]>([]);
   const [notesLoading, setNotesLoading] = useState(false);
   const [notesError, setNotesError] = useState<string | null>(null);
+  const [postingNote, setPostingNote] = useState(false);
+  const [notePostError, setNotePostError] = useState<string | null>(null);
   const [profileDialogOpen, setProfileDialogOpen] = useState(false);
   const [pickerCategoryId, setPickerCategoryId] = useState<string | null>(null);
   const [memberOptions, setMemberOptions] = useState<MemberOption[]>([]);
   const [optionsLoading, setOptionsLoading] = useState(false);
   const [optionsError, setOptionsError] = useState<string | null>(null);
+  const [ballotDrafts, setBallotDrafts] = useState<Record<string, string>>({});
+  const [ballotSubmittedBanner, setBallotSubmittedBanner] = useState(false);
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(
     null
   );
@@ -90,6 +98,10 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
   const [adminError, setAdminError] = useState<string | null>(null);
 
   const drawerDialogRef = useRef<HTMLDialogElement>(null);
+  const noteSubmittingRef = useRef(false);
+  const selectedIdRef = useRef<string | null>(null);
+  const pickSubmittingRef = useRef(false);
+  const ballotSubmittingRef = useRef(false);
 
   const filteredClassmates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -111,6 +123,7 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
   );
 
   useEffect(() => {
+    selectedIdRef.current = selectedId;
     if (!selectedId) {
       setNotes([]);
       return;
@@ -143,14 +156,18 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
   }, [selectedId, loadNotes]);
 
   const openProfileDrawer = (id: string) => {
+    selectedIdRef.current = id;
     setSelectedId(id);
     setNoteInput("");
+    setNotePostError(null);
     drawerDialogRef.current?.showModal();
   };
 
   const closeProfileDrawer = () => {
     drawerDialogRef.current?.close();
+    selectedIdRef.current = null;
     setSelectedId(null);
+    setNotePostError(null);
   };
 
   const handleSaveProfile = useCallback(
@@ -163,21 +180,44 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
 
   const handlePostSignOutNote = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeProfile) return;
+    if (noteSubmittingRef.current || postingNote || !activeProfile) return;
+
     const trimmed = noteInput.trim();
-    if (!trimmed) return;
+    const normalized = normalizeSignOutNote(trimmed);
+    if (!normalized) return;
+
+    const alreadyPosted = notes.some(
+      (entry) =>
+        entry.authorId === member.id &&
+        normalizeSignOutNote(entry.note) === normalized
+    );
+    if (alreadyPosted) {
+      setNotePostError("You already posted this note on this sign-out wall.");
+      return;
+    }
+
+    const targetId = activeProfile.id;
+    noteSubmittingRef.current = true;
+    setPostingNote(true);
+    setNotePostError(null);
 
     try {
-      const next = await addNote(activeProfile.id, trimmed);
-      setNotes(next);
-      setNoteInput("");
-      setNotesError(null);
+      const next = await addNote(targetId, trimmed);
+      if (selectedIdRef.current === targetId) {
+        setNotes(next);
+        setNoteInput("");
+      }
     } catch (error) {
-      setNotesError(
-        error instanceof Error
-          ? error.message
-          : "Unable to add your sign-out note."
-      );
+      if (selectedIdRef.current === targetId) {
+        setNotePostError(
+          error instanceof Error
+            ? error.message
+            : "Unable to add your sign-out note."
+        );
+      }
+    } finally {
+      noteSubmittingRef.current = false;
+      setPostingNote(false);
     }
   };
 
@@ -204,10 +244,29 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
     [memberOptions.length]
   );
 
+  useEffect(() => {
+    if (!superlatives.votingOpen) {
+      setBallotDrafts({});
+      setBallotSubmittedBanner(false);
+    }
+  }, [superlatives.votingOpen]);
+
   const handlePickMember = async (memberId: string) => {
-    if (!pickerCategoryId) return;
-    const ok = await superlatives.nominateMember(pickerCategoryId, memberId);
-    if (ok) setPickerCategoryId(null);
+    if (!pickerCategoryId || pickSubmittingRef.current || superlatives.saving) {
+      return;
+    }
+    pickSubmittingRef.current = true;
+    try {
+      const ok = await superlatives.nominateMember(pickerCategoryId, memberId);
+      if (ok) setPickerCategoryId(null);
+    } finally {
+      pickSubmittingRef.current = false;
+    }
+  };
+
+  const handleSelectBallotNominee = (categoryId: string, nomineeId: string) => {
+    setBallotSubmittedBanner(false);
+    setBallotDrafts((prev) => ({ ...prev, [categoryId]: nomineeId }));
   };
 
   const resetAdminForm = () => {
@@ -257,6 +316,52 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
     (total, category) => total + category.nominees.length,
     0
   );
+
+  const votableCategories = superlatives.categories.filter(
+    (category) => category.nominees.length > 0
+  );
+  const votedCategoriesCount = votableCategories.filter((category) =>
+    Boolean(category.myVoteNomineeId)
+  ).length;
+  const pendingBallotVotes = votableCategories
+    .filter((category) => {
+      if (category.myVoteNomineeId) return false;
+      const chosenNomineeId = ballotDrafts[category.id];
+      return Boolean(
+        chosenNomineeId &&
+          category.nominees.some((nominee) => nominee.id === chosenNomineeId)
+      );
+    })
+    .map((category) => ({
+      categoryId: category.id,
+      nomineeId: ballotDrafts[category.id],
+    }));
+
+  const handleSubmitBallot = async () => {
+    if (
+      ballotSubmittingRef.current ||
+      superlatives.saving ||
+      pendingBallotVotes.length === 0
+    ) {
+      return;
+    }
+    ballotSubmittingRef.current = true;
+    try {
+      const ok = await superlatives.submitBallot(pendingBallotVotes);
+      if (ok) {
+        setBallotDrafts((prev) => {
+          const next = { ...prev };
+          for (const vote of pendingBallotVotes) {
+            delete next[vote.categoryId];
+          }
+          return next;
+        });
+        setBallotSubmittedBanner(true);
+      }
+    } finally {
+      ballotSubmittingRef.current = false;
+    }
+  };
 
   const isMyProfileComplete = Boolean(myProfile?.isComplete);
   const canManageSuperlatives =
@@ -511,32 +616,62 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
           <div className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-[#0F172A]">
-                FYB Superlatives — Nominations
+                FYB Superlatives{" "}
+                {superlatives.votingOpen
+                  ? "— Voting"
+                  : superlatives.nominationsOpen
+                    ? "— Nominations"
+                    : superlatives.resultsPublished
+                      ? "— Results"
+                      : ""}
               </h2>
               <p className="text-xs text-[#64748B] tabular-nums">
                 {superlatives.categories.length} titles • {totalNominees}{" "}
-                nominations
+                nominees
+                {(superlatives.votingOpen || votedCategoriesCount > 0) &&
+                votableCategories.length > 0
+                  ? ` • ${votedCategoriesCount}/${votableCategories.length} voted`
+                  : ""}
               </p>
             </div>
 
-            <span
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold ${
-                superlatives.nominationsOpen
-                  ? "bg-[#EDF4F6] border-[#BDD3DA] text-[#1E5768]"
-                  : "bg-[#F8F7F4] border-[#E2E8F0] text-[#64748B]"
-              }`}
-            >
-              {superlatives.nominationsOpen ? (
-                <Unlock className="h-3.5 w-3.5" strokeWidth={1.75} />
-              ) : (
-                <Lock className="h-3.5 w-3.5" strokeWidth={1.75} />
-              )}
-              <span>
-                {superlatives.nominationsOpen
-                  ? "Nominations open"
-                  : "Nominations closed"}
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold ${
+                  superlatives.nominationsOpen
+                    ? "bg-[#EDF4F6] border-[#BDD3DA] text-[#1E5768]"
+                    : "bg-[#F8F7F4] border-[#E2E8F0] text-[#64748B]"
+                }`}
+              >
+                {superlatives.nominationsOpen ? (
+                  <Unlock className="h-3.5 w-3.5" strokeWidth={1.75} />
+                ) : (
+                  <Lock className="h-3.5 w-3.5" strokeWidth={1.75} />
+                )}
+                <span>
+                  {superlatives.nominationsOpen
+                    ? "Nominations open"
+                    : "Nominations closed"}
+                </span>
               </span>
-            </span>
+
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold ${
+                  superlatives.votingOpen
+                    ? "bg-[#EDF4F6] border-[#BDD3DA] text-[#1E5768]"
+                    : "bg-[#F8F7F4] border-[#E2E8F0] text-[#64748B]"
+                }`}
+              >
+                {superlatives.votingOpen ? (
+                  <Vote className="h-3.5 w-3.5" strokeWidth={1.75} />
+                ) : (
+                  <Lock className="h-3.5 w-3.5" strokeWidth={1.75} />
+                )}
+                <span>
+                  {superlatives.votingOpen ? "Voting open" : "Voting closed"}
+                </span>
+              </span>
+            </div>
           </div>
 
           {superlatives.error && (
@@ -565,27 +700,78 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={superlatives.saving}
-                  onClick={() =>
-                    void superlatives.toggleNominations(
-                      !superlatives.nominationsOpen
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#CFC6B9] bg-[#DBD3C8]/45 hover:bg-[#DBD3C8]/70 disabled:opacity-45 text-xs font-semibold text-[#1E5768] cursor-pointer"
-                >
-                  {superlatives.nominationsOpen ? (
-                    <Lock className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  ) : (
-                    <Unlock className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  )}
-                  <span>
-                    {superlatives.nominationsOpen
-                      ? "Close nominations"
-                      : "Open nominations"}
-                  </span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={superlatives.saving}
+                    onClick={() =>
+                      void superlatives.toggleNominations(
+                        !superlatives.nominationsOpen
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#CFC6B9] bg-[#DBD3C8]/45 hover:bg-[#DBD3C8]/70 disabled:opacity-45 text-xs font-semibold text-[#1E5768] cursor-pointer"
+                  >
+                    {superlatives.nominationsOpen ? (
+                      <Lock className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    ) : (
+                      <Unlock className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    )}
+                    <span>
+                      {superlatives.nominationsOpen
+                        ? "Close nominations"
+                        : "Open nominations"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={
+                      superlatives.saving ||
+                      (!superlatives.votingOpen && totalNominees === 0)
+                    }
+                    onClick={() =>
+                      void superlatives.toggleVoting(!superlatives.votingOpen)
+                    }
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border disabled:opacity-45 text-xs font-semibold cursor-pointer ${
+                      superlatives.votingOpen
+                        ? "border-[#1E5768] bg-[#1E5768] hover:bg-[#174452] text-white"
+                        : "border-[#BDD3DA] bg-[#EDF4F6] hover:bg-[#DCEAF0] text-[#1E5768]"
+                    }`}
+                  >
+                    {superlatives.votingOpen ? (
+                      <Lock className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    ) : (
+                      <Vote className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    )}
+                    <span>
+                      {superlatives.votingOpen
+                        ? "Close voting"
+                        : "Open voting"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={superlatives.saving || totalNominees === 0}
+                    onClick={() =>
+                      void superlatives.toggleResultsPublished(
+                        !superlatives.resultsPublished
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8F7F4] hover:bg-[#EFECE6] disabled:opacity-45 text-xs font-semibold text-[#0F172A] cursor-pointer"
+                  >
+                    {superlatives.resultsPublished ? (
+                      <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    )}
+                    <span>
+                      {superlatives.resultsPublished
+                        ? "Hide results"
+                        : "Publish results"}
+                    </span>
+                  </button>
+                </div>
               </div>
 
               <form
@@ -674,118 +860,343 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
             </div>
           ) : (
             <div className="space-y-3">
-              {superlatives.categories.map((category) => (
-                <section
-                  key={category.id}
-                  className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-4 space-y-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-[#0F172A]">
-                        {category.title}
-                      </h3>
-                      {category.prompt && (
-                        <p className="text-xs text-[#64748B] mt-0.5">
-                          {category.prompt}
-                        </p>
+              {superlatives.categories.map((category) => {
+                const showTallies =
+                  canManageSuperlatives || superlatives.resultsPublished;
+                const maxVotes = category.nominees.reduce(
+                  (max, nominee) => Math.max(max, nominee.voteCount ?? 0),
+                  0
+                );
+                const myNominatedPerson = category.myNominationMemberId
+                  ? category.nominees.find(
+                      (nominee) =>
+                        nominee.memberId === category.myNominationMemberId
+                    )
+                  : undefined;
+                const selectedVoteNomineeId =
+                  category.myVoteNomineeId ?? ballotDrafts[category.id];
+                const isCategoryVoteLocked = Boolean(category.myVoteNomineeId);
+
+                return (
+                  <section
+                    key={category.id}
+                    className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-4 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-semibold text-[#0F172A]">
+                            {category.title}
+                          </h3>
+                          {category.myVoteNomineeId && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EDF4F6] border border-[#BDD3DA] text-[10px] font-semibold text-[#1E5768]">
+                              <CheckCircle2
+                                className="h-3 w-3"
+                                strokeWidth={1.75}
+                              />
+                              <span>Voted</span>
+                            </span>
+                          )}
+                        </div>
+                        {category.prompt && (
+                          <p className="text-xs text-[#64748B] mt-0.5">
+                            {category.prompt}
+                          </p>
+                        )}
+                      </div>
+
+                      {canManageSuperlatives && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              startEditCategory(
+                                category.id,
+                                category.title,
+                                category.prompt
+                              )
+                            }
+                            aria-label={`Edit ${category.title}`}
+                            className="p-1.5 rounded-md border border-[#E2E8F0] text-[#64748B] hover:text-[#1E5768] cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteCategory(category.id)}
+                            aria-label={`Delete ${category.title}`}
+                            className="p-1.5 rounded-md border border-[#E2E8F0] text-[#64748B] hover:text-red-700 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          </button>
+                        </div>
                       )}
                     </div>
 
-                    {canManageSuperlatives && (
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            startEditCategory(
-                              category.id,
-                              category.title,
-                              category.prompt
-                            )
-                          }
-                          aria-label={`Edit ${category.title}`}
-                          className="p-1.5 rounded-md border border-[#E2E8F0] text-[#64748B] hover:text-[#1E5768] cursor-pointer"
-                        >
-                          <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteCategory(category.id)}
-                          aria-label={`Delete ${category.title}`}
-                          className="p-1.5 rounded-md border border-[#E2E8F0] text-[#64748B] hover:text-red-700 cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                        </button>
+                    {category.nominees.length === 0 ? (
+                      <p className="text-xs text-[#64748B] bg-[#F8F7F4] border border-[#E2E8F0] rounded-lg p-3">
+                        No nominees yet.
+                      </p>
+                    ) : superlatives.votingOpen ? (
+                      <div
+                        role="radiogroup"
+                        aria-label={category.title}
+                        className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                      >
+                        {category.nominees.map((nominee) => {
+                          const isSelected =
+                            selectedVoteNomineeId === nominee.id;
+                          const isLockedChoice =
+                            category.myVoteNomineeId === nominee.id;
+                          return (
+                            <button
+                              key={nominee.memberId}
+                              type="button"
+                              role="radio"
+                              aria-checked={isSelected}
+                              disabled={
+                                isCategoryVoteLocked || superlatives.saving
+                              }
+                              onClick={() =>
+                                handleSelectBallotNominee(
+                                  category.id,
+                                  nominee.id
+                                )
+                              }
+                              className={`flex items-center gap-2.5 p-2.5 rounded-lg border text-left transition-colors ${
+                                isSelected
+                                  ? "border-[#1E5768] bg-[#EDF4F6]"
+                                  : "border-[#E2E8F0] bg-[#F8F7F4]/60 hover:border-[#BDD3DA]"
+                              } ${
+                                isCategoryVoteLocked
+                                  ? "cursor-default"
+                                  : "cursor-pointer"
+                              }`}
+                            >
+                              <span
+                                className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                  isSelected
+                                    ? "border-[#1E5768] bg-[#1E5768]"
+                                    : "border-[#94A3B8] bg-white"
+                                }`}
+                              >
+                                {isSelected && (
+                                  <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                                )}
+                              </span>
+                              <span className="h-8 w-8 rounded-full bg-[#DBD3C8]/70 border border-[#CFC6B9] text-[#1E5768] text-[11px] font-semibold flex items-center justify-center shrink-0 overflow-hidden">
+                                {nominee.avatarUrl ? (
+                                  <img
+                                    src={nominee.avatarUrl}
+                                    alt={nominee.name}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  nominee.initials
+                                )}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-semibold text-[#0F172A] truncate">
+                                  {nominee.name}
+                                </p>
+                                <p className="text-[10px] text-[#64748B] tabular-nums truncate">
+                                  {nominee.matricNo}
+                                  {showTallies &&
+                                  typeof nominee.voteCount === "number"
+                                    ? ` • ${nominee.voteCount} ${
+                                        nominee.voteCount === 1
+                                          ? "vote"
+                                          : "votes"
+                                      }`
+                                    : ""}
+                                </p>
+                              </div>
+                              {isLockedChoice && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#1E5768] text-[10px] font-semibold text-white shrink-0">
+                                  Your vote
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
                       </div>
+                    ) : (
+                      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {category.nominees.map((nominee) => {
+                          const isMyNomination =
+                            category.myNominationMemberId === nominee.memberId;
+                          const isMyVote =
+                            category.myVoteNomineeId === nominee.id;
+                          const isWinner =
+                            superlatives.resultsPublished &&
+                            maxVotes > 0 &&
+                            (nominee.voteCount ?? 0) === maxVotes;
+
+                          return (
+                            <li
+                              key={nominee.memberId}
+                              className={`flex items-center gap-2.5 p-2.5 rounded-lg border ${
+                                isWinner
+                                  ? "border-[#1E5768] bg-[#EDF4F6]/80"
+                                  : "border-[#E2E8F0] bg-[#F8F7F4]/60"
+                              }`}
+                            >
+                              <span className="h-8 w-8 rounded-full bg-[#DBD3C8]/70 border border-[#CFC6B9] text-[#1E5768] text-[11px] font-semibold flex items-center justify-center shrink-0 overflow-hidden">
+                                {nominee.avatarUrl ? (
+                                  <img
+                                    src={nominee.avatarUrl}
+                                    alt={nominee.name}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  nominee.initials
+                                )}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-semibold text-[#0F172A] truncate">
+                                  {nominee.name}
+                                </p>
+                                <p className="text-[10px] text-[#64748B] tabular-nums truncate">
+                                  {nominee.matricNo}
+                                  {showTallies &&
+                                  typeof nominee.voteCount === "number"
+                                    ? ` • ${nominee.voteCount} ${
+                                        nominee.voteCount === 1
+                                          ? "vote"
+                                          : "votes"
+                                      }`
+                                    : ""}
+                                </p>
+                              </div>
+                              {isWinner && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#1E5768] text-[10px] font-semibold text-white shrink-0">
+                                  Winner
+                                </span>
+                              )}
+                              {!isWinner && isMyVote && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#EDF4F6] border border-[#BDD3DA] text-[10px] font-semibold text-[#1E5768] shrink-0">
+                                  Your vote
+                                </span>
+                              )}
+                              {!isWinner && !isMyVote && isMyNomination && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#DBD3C8]/55 border border-[#CFC6B9] text-[10px] font-semibold text-[#1E5768] shrink-0">
+                                  Your pick
+                                </span>
+                              )}
+                              {canManageSuperlatives && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void superlatives.removeNomineeFromCategory(
+                                      category.id,
+                                      nominee.memberId
+                                    )
+                                  }
+                                  aria-label={`Remove ${nominee.name}`}
+                                  className="p-1 rounded-md text-[#64748B] hover:text-red-700 cursor-pointer"
+                                >
+                                  <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                </button>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+
+                    {superlatives.votingOpen ? (
+                      category.nominees.length > 0 && (
+                        <p className="text-[11px] text-[#64748B]">
+                          {isCategoryVoteLocked
+                            ? "Your vote for this category is locked."
+                            : "Select a nominee above, then submit your ballot below."}
+                        </p>
+                      )
+                    ) : superlatives.nominationsOpen ? (
+                      myNominatedPerson ? (
+                        <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#1E5768]">
+                          <CheckCircle2
+                            className="h-3.5 w-3.5 shrink-0"
+                            strokeWidth={1.75}
+                          />
+                          <span>
+                            You nominated {myNominatedPerson.name} (1 nomination
+                            per category).
+                          </span>
+                        </p>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void openPicker(category.id)}
+                          disabled={optionsLoading || superlatives.saving}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#CFC6B9] bg-[#DBD3C8]/45 hover:bg-[#DBD3C8]/70 disabled:opacity-45 text-xs font-semibold text-[#1E5768] cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          <span>Nominate a classmate</span>
+                        </button>
+                      )
+                    ) : (
+                      <p className="text-[11px] text-[#64748B]">
+                        {superlatives.resultsPublished
+                          ? "Results published."
+                          : "Nominations and voting are closed."}
+                      </p>
+                    )}
+                  </section>
+                );
+              })}
+
+              {superlatives.votingOpen && votableCategories.length > 0 && (
+                <div className="bg-[#FFFFFF] border border-[#BDD3DA] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    {votedCategoriesCount === votableCategories.length ? (
+                      <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E5768]">
+                        <CheckCircle2
+                          className="h-4 w-4 shrink-0"
+                          strokeWidth={1.75}
+                        />
+                        <span>
+                          Ballot submitted — all {votableCategories.length}{" "}
+                          categories voted and locked.
+                        </span>
+                      </p>
+                    ) : (
+                      <>
+                        <p className="text-xs font-semibold text-[#0F172A] tabular-nums">
+                          Ballot progress: {votedCategoriesCount}/
+                          {votableCategories.length} categories voted
+                          {pendingBallotVotes.length > 0
+                            ? ` • ${pendingBallotVotes.length} selected`
+                            : ""}
+                        </p>
+                        <p className="text-[11px] text-[#64748B]">
+                          {ballotSubmittedBanner
+                            ? "Your selected votes were saved. You can vote in remaining categories anytime before voting closes."
+                            : "Submitted votes are final and cannot be changed."}
+                        </p>
+                      </>
                     )}
                   </div>
 
-                  {category.nominees.length === 0 ? (
-                    <p className="text-xs text-[#64748B] bg-[#F8F7F4] border border-[#E2E8F0] rounded-lg p-3">
-                      No nominees yet.
-                    </p>
-                  ) : (
-                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {category.nominees.map((nominee) => (
-                        <li
-                          key={nominee.memberId}
-                          className="flex items-center gap-2.5 p-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8F7F4]/60"
-                        >
-                          <span className="h-8 w-8 rounded-full bg-[#DBD3C8]/70 border border-[#CFC6B9] text-[#1E5768] text-[11px] font-semibold flex items-center justify-center shrink-0 overflow-hidden">
-                            {nominee.avatarUrl ? (
-                              <img
-                                src={nominee.avatarUrl}
-                                alt={nominee.name}
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              nominee.initials
-                            )}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold text-[#0F172A] truncate">
-                              {nominee.name}
-                            </p>
-                            <p className="text-[10px] text-[#64748B] tabular-nums truncate">
-                              {nominee.matricNo}
-                            </p>
-                          </div>
-                          {canManageSuperlatives && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void superlatives.removeNomineeFromCategory(
-                                  category.id,
-                                  nominee.memberId
-                                )
-                              }
-                              aria-label={`Remove ${nominee.name}`}
-                              className="p-1 rounded-md text-[#64748B] hover:text-red-700 cursor-pointer"
-                            >
-                              <X className="h-3.5 w-3.5" strokeWidth={1.75} />
-                            </button>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {superlatives.nominationsOpen ? (
+                  {votedCategoriesCount < votableCategories.length && (
                     <button
                       type="button"
-                      onClick={() => void openPicker(category.id)}
-                      disabled={optionsLoading}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#CFC6B9] bg-[#DBD3C8]/45 hover:bg-[#DBD3C8]/70 disabled:opacity-45 text-xs font-semibold text-[#1E5768] cursor-pointer"
+                      disabled={
+                        pendingBallotVotes.length === 0 || superlatives.saving
+                      }
+                      onClick={() => void handleSubmitBallot()}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1E5768] hover:bg-[#174452] disabled:opacity-45 disabled:pointer-events-none text-white text-xs font-semibold transition-colors cursor-pointer"
                     >
-                      <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      <span>Nominate a classmate</span>
+                      <Vote className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>
+                        {superlatives.saving
+                          ? "Submitting..."
+                          : `Submit Ballot (${pendingBallotVotes.length})`}
+                      </span>
                     </button>
-                  ) : (
-                    <p className="text-[11px] text-[#64748B]">
-                      Nominations are closed.
-                    </p>
                   )}
-                </section>
-              ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -807,9 +1218,15 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
         title={pickerCategory?.title ?? ""}
         members={memberOptions}
         excludedIds={
+          pickerCategory?.myNominationMemberId
+            ? [pickerCategory.myNominationMemberId]
+            : []
+        }
+        nominatedIds={
           pickerCategory?.nominees.map((nominee) => nominee.memberId) ?? []
         }
         loading={optionsLoading}
+        submitting={superlatives.saving}
         onClose={() => setPickerCategoryId(null)}
         onSelect={(memberId) => void handlePickMember(memberId)}
       />
@@ -968,10 +1385,13 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
                         className="rounded-lg border border-[#E2E8F0] bg-[#F8F7F4] p-3 space-y-1"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-[#0F172A]">
-                            {entry.author}
+                          <span
+                            title={entry.author}
+                            className="text-xs font-semibold text-[#0F172A] truncate"
+                          >
+                            {formatCompactName(entry.author)}
                           </span>
-                          <span className="text-[10px] text-[#64748B]">
+                          <span className="text-[10px] text-[#64748B] shrink-0">
                             {formatRelativeTime(entry.createdAt)}
                           </span>
                         </div>
@@ -985,6 +1405,15 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
               </div>
             </div>
 
+            {notePostError && (
+              <div
+                role="alert"
+                className="px-4 py-2 border-t border-red-200 bg-red-50 text-xs text-red-700"
+              >
+                {notePostError}
+              </div>
+            )}
+
             <form
               onSubmit={handlePostSignOutNote}
               className="p-4 border-t border-[#E2E8F0] bg-[#FFFFFF] flex items-center gap-2"
@@ -992,19 +1421,23 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
               <input
                 type="text"
                 maxLength={1000}
+                readOnly={postingNote}
                 value={noteInput}
-                onChange={(e) => setNoteInput(e.target.value)}
+                onChange={(e) => {
+                  setNoteInput(e.target.value);
+                  if (notePostError) setNotePostError(null);
+                }}
                 placeholder={`Write a sign-out note for ${activeProfile.name.split(" ")[0]}...`}
                 aria-label="Write a sign-out tribute note"
                 className="flex-1 px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#1E5768]"
               />
               <button
                 type="submit"
-                disabled={!noteInput.trim()}
+                disabled={postingNote || !noteInput.trim()}
                 className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#1E5768] hover:bg-[#174452] disabled:opacity-45 disabled:pointer-events-none text-white text-xs font-medium cursor-pointer"
               >
                 <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>Sign</span>
+                <span>{postingNote ? "Signing..." : "Sign"}</span>
               </button>
             </form>
           </div>

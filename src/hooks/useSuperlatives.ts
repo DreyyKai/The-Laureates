@@ -2,14 +2,16 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  castSuperlativeBallot,
   createCategory,
   deleteCategory,
   fetchSuperlatives,
   nominate,
   removeNominee,
-  setNominationsOpen as setPhaseOpen,
   updateCategory,
+  updateSuperlativeSettings,
 } from "@/lib/dashboard/superlatives";
+import type { BallotVoteInput } from "@/lib/dashboard/superlatives";
 import type { SuperlativeCategory } from "@/types/dashboard";
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -25,9 +27,11 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-export function useSuperlatives() {
+export function useSuperlatives(memberId: string) {
   const [categories, setCategories] = useState<SuperlativeCategory[]>([]);
   const [nominationsOpen, setNominationsOpen] = useState(false);
+  const [votingOpen, setVotingOpen] = useState(false);
+  const [resultsPublished, setResultsPublished] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +41,8 @@ export function useSuperlatives() {
       const snapshot = await fetchSuperlatives();
       setCategories(snapshot.categories);
       setNominationsOpen(snapshot.nominationsOpen);
+      setVotingOpen(snapshot.votingOpen);
+      setResultsPublished(snapshot.resultsPublished);
       setError(null);
     } catch (error) {
       setError(errorMessage(error, "Unable to load FYB Superlatives."));
@@ -69,12 +75,21 @@ export function useSuperlatives() {
   );
 
   const nominateMember = useCallback(
-    (categoryId: string, memberId: string) =>
+    (categoryId: string, targetMemberId: string) =>
       run(
-        () => nominate(categoryId, memberId),
+        () => nominate(categoryId, targetMemberId),
         "Unable to add that nomination."
       ),
     [run]
+  );
+
+  const submitBallot = useCallback(
+    (votes: BallotVoteInput[]) =>
+      run(
+        () => castSuperlativeBallot(memberId, votes),
+        "Unable to submit your ballot."
+      ),
+    [memberId, run]
   );
 
   const addCategory = useCallback(
@@ -102,9 +117,9 @@ export function useSuperlatives() {
   );
 
   const removeNomineeFromCategory = useCallback(
-    (categoryId: string, memberId: string) =>
+    (categoryId: string, targetMemberId: string) =>
       run(
-        () => removeNominee(categoryId, memberId),
+        () => removeNominee(categoryId, targetMemberId),
         "Unable to remove that nominee."
       ),
     [run]
@@ -113,24 +128,64 @@ export function useSuperlatives() {
   const toggleNominations = useCallback(
     (open: boolean) =>
       run(
-        () => setPhaseOpen(open),
+        () =>
+          updateSuperlativeSettings({
+            nominationsOpen: open,
+            // Opening nominations pauses any active voting round so nominees stay settled.
+            votingOpen: open ? false : votingOpen,
+            resultsPublished: open ? false : resultsPublished,
+          }),
         "Unable to change the nomination phase."
       ),
-    [run]
+    [resultsPublished, run, votingOpen]
+  );
+
+  const toggleVoting = useCallback(
+    (open: boolean) =>
+      run(
+        () =>
+          updateSuperlativeSettings({
+            // Opening voting closes nominations so the ballot cannot shift mid-vote.
+            nominationsOpen: open ? false : nominationsOpen,
+            votingOpen: open,
+            resultsPublished: open ? false : resultsPublished,
+          }),
+        "Unable to change the voting session."
+      ),
+    [nominationsOpen, resultsPublished, run]
+  );
+
+  const toggleResultsPublished = useCallback(
+    (published: boolean) =>
+      run(
+        () =>
+          updateSuperlativeSettings({
+            nominationsOpen: published ? false : nominationsOpen,
+            votingOpen: published ? false : votingOpen,
+            resultsPublished: published,
+          }),
+        "Unable to update results visibility."
+      ),
+    [nominationsOpen, run, votingOpen]
   );
 
   return {
     categories,
     nominationsOpen,
+    votingOpen,
+    resultsPublished,
     loading,
     saving,
     error,
     refresh,
     nominateMember,
+    submitBallot,
     addCategory,
     editCategory,
     removeCategory,
     removeNomineeFromCategory,
     toggleNominations,
+    toggleVoting,
+    toggleResultsPublished,
   };
 }

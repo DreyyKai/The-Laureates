@@ -110,6 +110,7 @@ export interface MerchPreferences {
 
 export interface SignOutNote {
   id: string;
+  authorId: string;
   author: string;
   initials: string;
   note: string;
@@ -143,11 +144,13 @@ export interface MemberOption {
 }
 
 export interface SuperlativeNominee {
+  id: string;
   memberId: string;
   name: string;
   matricNo: string;
   initials: string;
   avatarUrl?: string;
+  voteCount?: number;
 }
 
 export interface SuperlativeCategory {
@@ -156,4 +159,6 @@ export interface SuperlativeCategory {
   prompt: string;
   sortOrder: number;
   nominees: SuperlativeNominee[];
+  myNominationMemberId?: string;
+  myVoteNomineeId?: string;
 }

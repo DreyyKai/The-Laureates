@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Heart, Laugh, MessageSquare, Send } from "lucide-react";
 import type { DashboardMember } from "@/types/dashboard";
 import { SPECIALTIES } from "@/data/specialties";
-import { formatRelativeTime } from "@/lib/format";
+import { formatCompactName, formatRelativeTime } from "@/lib/format";
 import { useFeed } from "@/hooks/useFeed";
 
 interface FeedViewProps {
@@ -330,17 +330,22 @@ export function FeedView({ member }: FeedViewProps) {
                         {post.comments.map((c) => (
                           <li
                             key={c.id}
-                            className="flex items-start gap-2 text-xs bg-[#F8F7F4] rounded-lg px-3 py-2"
+                            className="text-xs bg-[#F8F7F4] rounded-lg px-3 py-2 space-y-0.5"
                           >
-                            <span className="font-semibold text-[#0F172A] shrink-0">
-                              {c.author}:
-                            </span>
-                            <span className="text-[#0F172A] flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                title={c.author}
+                                className="font-semibold text-[#0F172A] truncate"
+                              >
+                                {formatCompactName(c.author)}
+                              </span>
+                              <span className="text-[10px] text-[#64748B] shrink-0">
+                                {formatRelativeTime(c.createdAt)}
+                              </span>
+                            </div>
+                            <p className="text-[#0F172A] leading-relaxed break-words">
                               {c.text}
-                            </span>
-                            <span className="text-[10px] text-[#64748B] shrink-0">
-                              {formatRelativeTime(c.createdAt)}
-                            </span>
+                            </p>
                           </li>
                         ))}
                       </ul>

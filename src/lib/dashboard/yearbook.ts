@@ -23,12 +23,17 @@ interface ProfileRow {
 
 interface SignOutRow {
   id: string;
+  author_id: string;
   note: string;
   created_at: string;
   author:
     | { name: string; initials: string }
     | { name: string; initials: string }[]
     | null;
+}
+
+export function normalizeSignOutNote(note: string): string {
+  return note.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 export interface ProfileSaveInput {
@@ -148,6 +153,7 @@ export async function fetchSignOutNotes(
     .select(
       `
         id,
+        author_id,
         note,
         created_at,
         author:members!signout_notes_author_id_fkey ( name, initials )
@@ -162,6 +168,7 @@ export async function fetchSignOutNotes(
     const author = one(row.author);
     return {
       id: row.id,
+      authorId: row.author_id,
       author: author?.name ?? "Classmate",
       initials: author?.initials ?? "?",
       note: row.note,
@@ -175,11 +182,32 @@ export async function addSignOutNote(
   authorId: string,
   note: string
 ): Promise<void> {
+  const trimmed = note.trim();
+  const normalized = normalizeSignOutNote(trimmed);
+  if (!normalized) {
+    throw new Error("Please write a short note before signing.");
+  }
+
   const supabase = getSupabaseBrowserClient();
+  const { data: existingNotes, error: checkError } = await supabase
+    .from("signout_notes")
+    .select("id, note")
+    .eq("target_member_id", targetMemberId)
+    .eq("author_id", authorId);
+
+  if (checkError) throw checkError;
+
+  const alreadySent = (existingNotes ?? []).some(
+    (entry) => normalizeSignOutNote(entry.note) === normalized
+  );
+  if (alreadySent) {
+    throw new Error("You already posted this note on this sign-out wall.");
+  }
+
   const { error } = await supabase.from("signout_notes").insert({
     target_member_id: targetMemberId,
     author_id: authorId,
-    note,
+    note: trimmed,
   });
   if (error) throw error;
 }

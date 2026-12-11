@@ -9,7 +9,9 @@ interface MemberPickerDialogProps {
   title: string;
   members: MemberOption[];
   excludedIds: string[];
+  nominatedIds?: string[];
   loading?: boolean;
+  submitting?: boolean;
   onClose: () => void;
   onSelect: (memberId: string) => void;
 }
@@ -19,7 +21,9 @@ export function MemberPickerDialog({
   title,
   members,
   excludedIds,
+  nominatedIds = [],
   loading = false,
+  submitting = false,
   onClose,
   onSelect,
 }: MemberPickerDialogProps) {
@@ -105,39 +109,48 @@ export function MemberPickerDialog({
             </p>
           ) : (
             <ul className="divide-y divide-[#E2E8F0]">
-              {filtered.map((person) => (
-                <li key={person.id}>
-                  <button
-                    type="button"
-                    onClick={() => onSelect(person.id)}
-                    className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-[#F8F7F4] transition-colors cursor-pointer"
-                  >
-                    <span className="h-8 w-8 rounded-full bg-[#DBD3C8]/70 border border-[#CFC6B9] text-[#1E5768] text-[11px] font-semibold flex items-center justify-center shrink-0 overflow-hidden">
-                      {person.avatarUrl ? (
-                        <img
-                          src={person.avatarUrl}
-                          alt={person.name}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        person.initials
+              {filtered.map((person) => {
+                const alreadyNominated = nominatedIds.includes(person.id);
+                return (
+                  <li key={person.id}>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => onSelect(person.id)}
+                      className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-[#F8F7F4] disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      <span className="h-8 w-8 rounded-full bg-[#DBD3C8]/70 border border-[#CFC6B9] text-[#1E5768] text-[11px] font-semibold flex items-center justify-center shrink-0 overflow-hidden">
+                        {person.avatarUrl ? (
+                          <img
+                            src={person.avatarUrl}
+                            alt={person.name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          person.initials
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-semibold text-[#0F172A] truncate">
+                          {person.name}
+                        </span>
+                        <span className="block text-[11px] text-[#64748B] tabular-nums truncate">
+                          {person.matricNo}
+                        </span>
+                      </span>
+                      {alreadyNominated && (
+                        <span className="px-2 py-0.5 rounded-md bg-[#F8F7F4] border border-[#E2E8F0] text-[10px] font-medium text-[#64748B] shrink-0">
+                          On list
+                        </span>
                       )}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-xs font-semibold text-[#0F172A] truncate">
-                        {person.name}
-                      </span>
-                      <span className="block text-[11px] text-[#64748B] tabular-nums truncate">
-                        {person.matricNo}
-                      </span>
-                    </span>
-                    <UserPlus
-                      className="h-4 w-4 text-[#1E5768] shrink-0"
-                      strokeWidth={1.75}
-                    />
-                  </button>
-                </li>
-              ))}
+                      <UserPlus
+                        className="h-4 w-4 text-[#1E5768] shrink-0"
+                        strokeWidth={1.75}
+                      />
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

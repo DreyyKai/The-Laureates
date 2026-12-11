@@ -30,3 +30,20 @@ export function formatDate(iso: string): string {
     year: "numeric",
   });
 }
+
+export function formatCompactName(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "";
+  if (parts.length === 1) return parts[0];
+
+  const [first, ...rest] = parts;
+  const initials = rest
+    .map((part) => {
+      const char = part.match(/[A-Za-z0-9]/)?.[0] ?? part.charAt(0);
+      return char ? `${char.toUpperCase()}.` : "";
+    })
+    .filter(Boolean)
+    .join("");
+
+  return initials ? `${first} ${initials}` : first;
+}
