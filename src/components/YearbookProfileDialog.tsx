@@ -5,7 +5,7 @@ import { ImagePlus, Trash2, X } from "lucide-react";
 import type { ClassmateProfile, DashboardMember } from "@/types/dashboard";
 import type { SaveProfileInput } from "@/hooks/useYearbook";
 import { SPECIALTIES } from "@/data/specialties";
-import { validateImageFile } from "@/lib/storage";
+import { friendlyNetworkError, validateImageFile } from "@/lib/storage";
 
 interface YearbookProfileDialogProps {
   open: boolean;
@@ -255,9 +255,7 @@ export function YearbookProfileDialog({
       onClose();
     } catch (error) {
       setError(
-        error instanceof Error
-          ? error.message
-          : "Unable to save your yearbook profile."
+        friendlyNetworkError(error, "Unable to save your yearbook profile.")
       );
     } finally {
       setSubmitting(false);

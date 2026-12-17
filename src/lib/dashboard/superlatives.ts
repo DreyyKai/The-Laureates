@@ -2,6 +2,7 @@
 
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSignedUrls } from "@/lib/storage";
+import { formatDisplayName } from "@/lib/format";
 import type {
   SuperlativeCategory,
   SuperlativeNominee,
@@ -166,7 +167,7 @@ export async function fetchSuperlatives(): Promise<SuperlativeSnapshot> {
     list.push({
       id: nominee.id,
       memberId: nominee.member_id,
-      name: member.name,
+      name: formatDisplayName(member.name),
       matricNo: member.matric_no,
       initials: member.initials,
       avatarUrl: member.avatar_path

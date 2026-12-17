@@ -12,7 +12,7 @@ import {
   INITIAL_CLEARANCE_ITEMS,
   INITIAL_MERCH_PREFS,
 } from "@/data/classData";
-import { getSignedUrl, removeImage, uploadImage } from "@/lib/storage";
+import { getImageUrl, removeImage, uploadImage } from "@/lib/storage";
 import { setMyAvatar } from "@/lib/dashboard/yearbook";
 import { PwaRegistrar } from "./PwaRegistrar";
 import { AppShell } from "./AppShell";
@@ -28,31 +28,27 @@ interface LaureatesDashboardProps {
 export function LaureatesDashboard({ member }: LaureatesDashboardProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabId>("hub");
+  const [visitedTabs, setVisitedTabs] = useState<Record<TabId, boolean>>({
+    hub: true,
+    feed: false,
+    clearance: false,
+    yearbook: false,
+  });
   const [pwaStatus, setPwaStatus] = useState({ online: true, swReady: false });
   const [avatarPath, setAvatarPath] = useState<string | undefined>(
     member.avatarPath
   );
-  const [avatarUrl, setAvatarUrl] = useState<string | undefined>();
 
   useEffect(() => {
     setAvatarPath(member.avatarPath);
   }, [member.avatarPath]);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (!avatarPath) {
-      setAvatarUrl(undefined);
-      return;
-    }
+  const avatarUrl = getImageUrl(avatarPath);
 
-    void getSignedUrl(avatarPath).then((url) => {
-      if (!cancelled) setAvatarUrl(url);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [avatarPath]);
+  const handleTabChange = useCallback((tab: TabId) => {
+    setActiveTab(tab);
+    setVisitedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
+  }, []);
 
   const handleUploadAvatar = useCallback(
     async (file: File) => {
@@ -62,7 +58,6 @@ export function LaureatesDashboard({ member }: LaureatesDashboardProps) {
       try {
         await setMyAvatar(path);
         setAvatarPath(path);
-        setAvatarUrl(await getSignedUrl(path));
         router.refresh();
         if (previous && previous !== path) {
           await removeImage(previous);
@@ -79,7 +74,6 @@ export function LaureatesDashboard({ member }: LaureatesDashboardProps) {
     const previous = avatarPath;
     await setMyAvatar(null);
     setAvatarPath(undefined);
-    setAvatarUrl(undefined);
     router.refresh();
     if (previous) {
       await removeImage(previous);
@@ -134,34 +128,42 @@ export function LaureatesDashboard({ member }: LaureatesDashboardProps) {
       <PwaRegistrar onStatusChange={handleStatusChange} />
       <AppShell
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={handleTabChange}
         online={pwaStatus.online}
         swReady={pwaStatus.swReady}
         member={activeMember}
         onUploadAvatar={handleUploadAvatar}
         onRemoveAvatar={handleRemoveAvatar}
       >
-        {activeTab === "hub" && (
-          <HubView member={activeMember} onNavigateTab={setActiveTab} />
+        <div className={activeTab === "hub" ? "" : "hidden"}>
+          <HubView member={activeMember} onNavigateTab={handleTabChange} />
+        </div>
+
+        {visitedTabs.feed && (
+          <div className={activeTab === "feed" ? "" : "hidden"}>
+            <FeedView member={activeMember} />
+          </div>
         )}
 
-        {activeTab === "feed" && <FeedView member={activeMember} />}
-
-        {activeTab === "clearance" && (
-          <ClearanceView
-            member={activeMember}
-            items={clearanceItems}
-            merch={merchPrefs}
-            onPayAllPending={handlePayAllPending}
-            onSaveMerch={setMerchPrefs}
-          />
+        {visitedTabs.clearance && (
+          <div className={activeTab === "clearance" ? "" : "hidden"}>
+            <ClearanceView
+              member={activeMember}
+              items={clearanceItems}
+              merch={merchPrefs}
+              onPayAllPending={handlePayAllPending}
+              onSaveMerch={setMerchPrefs}
+            />
+          </div>
         )}
 
-        {activeTab === "yearbook" && (
-          <YearbookView
-            member={activeMember}
-            onAvatarUpdated={() => router.refresh()}
-          />
+        {visitedTabs.yearbook && (
+          <div className={activeTab === "yearbook" ? "" : "hidden"}>
+            <YearbookView
+              member={activeMember}
+              onAvatarUpdated={() => router.refresh()}
+            />
+          </div>
         )}
       </AppShell>
     </>

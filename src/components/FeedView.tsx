@@ -1,10 +1,15 @@
 "use client";
 
-import React, { useState } from "react";
-import { Heart, Laugh, MessageSquare, Send } from "lucide-react";
-import type { DashboardMember } from "@/types/dashboard";
+import React, { useRef, useState } from "react";
+import { CornerDownRight, MessageSquare, Send, X } from "lucide-react";
+import type { DashboardMember, FeedComment } from "@/types/dashboard";
 import { SPECIALTIES } from "@/data/specialties";
-import { formatCompactName, formatRelativeTime } from "@/lib/format";
+import {
+  formatCompactName,
+  formatRelativeTime,
+  groupCommentReplies,
+  normalizeCommentText,
+} from "@/lib/format";
 import { useFeed } from "@/hooks/useFeed";
 
 interface FeedViewProps {
@@ -22,6 +27,17 @@ export function FeedView({ member }: FeedViewProps) {
     null
   );
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [replyTargets, setReplyTargets] = useState<
+    Record<string, FeedComment | null>
+  >({});
+  const [submittingCommentPostId, setSubmittingCommentPostId] = useState<
+    string | null
+  >(null);
+  const [commentErrors, setCommentErrors] = useState<Record<string, string>>(
+    {}
+  );
+  const commentInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const commentSubmittingRef = useRef<Set<string>>(new Set());
 
   const rotationValue =
     rotationBadge === "Other" ? otherRotation.trim() : rotationBadge;
@@ -40,13 +56,66 @@ export function FeedView({ member }: FeedViewProps) {
     e: React.FormEvent
   ) => {
     e.preventDefault();
-    const draft = (commentDrafts[postId] ?? "").trim();
-    if (!draft) return;
-
-    const ok = await comment(postId, draft);
-    if (ok) {
-      setCommentDrafts((prev) => ({ ...prev, [postId]: "" }));
+    if (
+      commentSubmittingRef.current.has(postId) ||
+      submittingCommentPostId === postId
+    ) {
+      return;
     }
+
+    const draft = (commentDrafts[postId] ?? "").trim();
+    const normalized = normalizeCommentText(draft);
+    if (!normalized) return;
+
+    const replyTarget = replyTargets[postId];
+    const parentId = replyTarget?.id ?? null;
+    const targetPost = posts.find((post) => post.id === postId);
+    const alreadyPosted = targetPost?.comments.some(
+      (entry) =>
+        entry.authorId === member.id &&
+        (entry.parentId ?? null) === parentId &&
+        normalizeCommentText(entry.text) === normalized
+    );
+    if (alreadyPosted) {
+      setCommentErrors((prev) => ({
+        ...prev,
+        [postId]: parentId
+          ? "You already posted this reply."
+          : "You already posted this comment.",
+      }));
+      return;
+    }
+
+    commentSubmittingRef.current.add(postId);
+    setSubmittingCommentPostId(postId);
+    setCommentErrors((prev) => {
+      if (!prev[postId]) return prev;
+      const next = { ...prev };
+      delete next[postId];
+      return next;
+    });
+
+    try {
+      const ok = await comment(postId, draft, parentId);
+      if (ok) {
+        setCommentDrafts((prev) => ({ ...prev, [postId]: "" }));
+        setReplyTargets((prev) => ({ ...prev, [postId]: null }));
+      }
+    } finally {
+      commentSubmittingRef.current.delete(postId);
+      setSubmittingCommentPostId((prev) => (prev === postId ? null : prev));
+    }
+  };
+
+  const handleStartReply = (postId: string, target: FeedComment) => {
+    setReplyTargets((prev) => ({ ...prev, [postId]: target }));
+    setCommentErrors((prev) => {
+      if (!prev[postId]) return prev;
+      const next = { ...prev };
+      delete next[postId];
+      return next;
+    });
+    commentInputRefs.current[postId]?.focus();
   };
 
   return (
@@ -279,18 +348,20 @@ export function FeedView({ member }: FeedViewProps) {
                       void react(post.id, "heart", post.heartedByMe)
                     }
                     aria-pressed={post.heartedByMe}
+                    aria-label={`Love (${post.hearts})`}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium tabular-nums transition-colors cursor-pointer ${
                       post.heartedByMe
                         ? "bg-[#EDF4F6] border-[#1E5768] text-[#1E5768]"
                         : "bg-[#FFFFFF] border-[#E2E8F0] text-[#64748B] hover:text-[#0F172A]"
                     }`}
                   >
-                    <Heart
-                      className={`h-3.5 w-3.5 ${
-                        post.heartedByMe ? "fill-[#1E5768]" : ""
-                      }`}
-                      strokeWidth={1.75}
-                    />
+                    <span
+                      role="img"
+                      aria-hidden="true"
+                      className="text-sm leading-none"
+                    >
+                      ❤️
+                    </span>
                     <span>{post.hearts}</span>
                   </button>
 
@@ -300,13 +371,20 @@ export function FeedView({ member }: FeedViewProps) {
                       void react(post.id, "laugh", post.laughedByMe)
                     }
                     aria-pressed={post.laughedByMe}
+                    aria-label={`Laugh (${post.laughs})`}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium tabular-nums transition-colors cursor-pointer ${
                       post.laughedByMe
                         ? "bg-[#DBD3C8]/50 border-[#1E5768] text-[#1E5768]"
                         : "bg-[#FFFFFF] border-[#E2E8F0] text-[#64748B] hover:text-[#0F172A]"
                     }`}
                   >
-                    <Laugh className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span
+                      role="img"
+                      aria-hidden="true"
+                      className="text-sm leading-none"
+                    >
+                      😂
+                    </span>
                     <span>{post.laughs}</span>
                   </button>
 
@@ -327,28 +405,124 @@ export function FeedView({ member }: FeedViewProps) {
                   <div className="pt-2 space-y-2.5 border-t border-[#E2E8F0]/70">
                     {post.comments.length > 0 && (
                       <ul className="space-y-2">
-                        {post.comments.map((c) => (
-                          <li
-                            key={c.id}
-                            className="text-xs bg-[#F8F7F4] rounded-lg px-3 py-2 space-y-0.5"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span
-                                title={c.author}
-                                className="font-semibold text-[#0F172A] truncate"
-                              >
-                                {formatCompactName(c.author)}
-                              </span>
-                              <span className="text-[10px] text-[#64748B] shrink-0">
-                                {formatRelativeTime(c.createdAt)}
-                              </span>
-                            </div>
-                            <p className="text-[#0F172A] leading-relaxed break-words">
-                              {c.text}
-                            </p>
-                          </li>
-                        ))}
+                        {groupCommentReplies(post.comments).map(
+                          ({ root, replies }) => (
+                            <li key={root.id} className="space-y-1.5">
+                              <div className="text-xs bg-[#F8F7F4] rounded-lg px-3 py-2 space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span
+                                    title={root.author}
+                                    className="font-semibold text-[#0F172A] truncate"
+                                  >
+                                    {formatCompactName(root.author)}
+                                  </span>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleStartReply(post.id, root)
+                                      }
+                                      className="inline-flex items-center gap-1 text-[10px] font-medium text-[#1E5768] hover:underline cursor-pointer"
+                                    >
+                                      <CornerDownRight
+                                        className="h-2.5 w-2.5"
+                                        strokeWidth={1.75}
+                                      />
+                                      <span>Reply</span>
+                                    </button>
+                                    <span className="text-[10px] text-[#64748B]">
+                                      {formatRelativeTime(root.createdAt)}
+                                    </span>
+                                  </div>
+                                </div>
+                                <p className="text-[#0F172A] leading-relaxed break-words">
+                                  {root.text}
+                                </p>
+                              </div>
+
+                              {replies.length > 0 && (
+                                <ul className="ml-3 pl-2.5 border-l-2 border-[#BDD3DA] space-y-1.5">
+                                  {replies.map(({ item: reply, replyToAuthor }) => (
+                                    <li
+                                      key={reply.id}
+                                      className="text-xs bg-[#F8F7F4]/80 rounded-lg px-2.5 py-2 space-y-1"
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span
+                                          title={reply.author}
+                                          className="font-semibold text-[#0F172A] truncate"
+                                        >
+                                          {formatCompactName(reply.author)}
+                                        </span>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleStartReply(post.id, reply)
+                                            }
+                                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[#1E5768] hover:underline cursor-pointer"
+                                          >
+                                            <CornerDownRight
+                                              className="h-2.5 w-2.5"
+                                              strokeWidth={1.75}
+                                            />
+                                            <span>Reply</span>
+                                          </button>
+                                          <span className="text-[10px] text-[#64748B]">
+                                            {formatRelativeTime(reply.createdAt)}
+                                          </span>
+                                        </div>
+                                      </div>
+                                      {replyToAuthor && (
+                                        <p className="text-[10px] text-[#1E5768] font-medium">
+                                          Replying to{" "}
+                                          {formatCompactName(replyToAuthor)}
+                                        </p>
+                                      )}
+                                      <p className="text-[#0F172A] leading-relaxed break-words">
+                                        {reply.text}
+                                      </p>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </li>
+                          )
+                        )}
                       </ul>
+                    )}
+
+                    {commentErrors[post.id] && (
+                      <div
+                        role="alert"
+                        className="rounded-lg bg-red-50 border border-red-200 px-2.5 py-1.5 text-[11px] text-red-700"
+                      >
+                        {commentErrors[post.id]}
+                      </div>
+                    )}
+
+                    {replyTargets[post.id] && (
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#EDF4F6] border border-[#BDD3DA] text-[11px] text-[#1E5768]">
+                        <span className="truncate">
+                          Replying to{" "}
+                          <strong className="font-semibold">
+                            {formatCompactName(replyTargets[post.id]!.author)}
+                          </strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReplyTargets((prev) => ({
+                              ...prev,
+                              [post.id]: null,
+                            }))
+                          }
+                          aria-label="Cancel reply"
+                          className="p-0.5 text-[#1E5768] hover:text-[#0F172A] cursor-pointer shrink-0"
+                        >
+                          <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        </button>
+                      </div>
                     )}
 
                     <form
@@ -356,24 +530,45 @@ export function FeedView({ member }: FeedViewProps) {
                       className="flex items-center gap-2"
                     >
                       <input
+                        ref={(el) => {
+                          commentInputRefs.current[post.id] = el;
+                        }}
                         type="text"
                         maxLength={2000}
+                        readOnly={submittingCommentPostId === post.id}
                         value={commentDrafts[post.id] ?? ""}
-                        onChange={(e) =>
+                        onChange={(e) => {
                           setCommentDrafts((prev) => ({
                             ...prev,
                             [post.id]: e.target.value,
-                          }))
+                          }));
+                          if (commentErrors[post.id]) {
+                            setCommentErrors((prev) => {
+                              const next = { ...prev };
+                              delete next[post.id];
+                              return next;
+                            });
+                          }
+                        }}
+                        placeholder={
+                          replyTargets[post.id]
+                            ? `Reply to ${formatCompactName(replyTargets[post.id]!.author)}...`
+                            : "Write a reply..."
                         }
-                        placeholder="Write a reply..."
                         aria-label={`Reply to ${post.author}`}
                         className="flex-1 px-3 py-1.5 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#1E5768]"
                       />
                       <button
                         type="submit"
-                        className="px-3 py-1.5 rounded-lg bg-[#1E5768] hover:bg-[#174452] text-white text-xs font-medium cursor-pointer"
+                        disabled={
+                          submittingCommentPostId === post.id ||
+                          !(commentDrafts[post.id] ?? "").trim()
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-[#1E5768] hover:bg-[#174452] disabled:opacity-45 disabled:pointer-events-none text-white text-xs font-medium cursor-pointer"
                       >
-                        Reply
+                        {submittingCommentPostId === post.id
+                          ? "Sending..."
+                          : "Reply"}
                       </button>
                     </form>
                   </div>

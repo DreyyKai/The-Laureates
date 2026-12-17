@@ -94,10 +94,14 @@ export function useFeed(member: DashboardMember) {
   );
 
   const comment = useCallback(
-    async (postId: string, text: string): Promise<boolean> => {
+    async (
+      postId: string,
+      text: string,
+      parentId?: string | null
+    ): Promise<boolean> => {
       setError(null);
       try {
-        await addComment(postId, member.id, text);
+        await addComment(postId, member.id, text, parentId);
         await refresh();
         return true;
       } catch (error) {

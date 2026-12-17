@@ -1,4 +1,5 @@
-const CACHE_NAME = "laureates-25-v9";
+const CACHE_NAME = "laureates-25-v10";
+const IMAGE_CACHE_NAME = "laureates-yearbook-images-v1";
 const CORE_ASSETS = [
   "/manifest.webmanifest",
   "/laureates-logo-teal.svg",
@@ -48,6 +49,11 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  if (url.pathname.startsWith("/api/yearbook-image/")) {
+    event.respondWith(fetchImmutableImage(event));
+    return;
+  }
+
   const isStaticAsset =
     CORE_ASSETS.includes(url.pathname) ||
     url.pathname.startsWith("/_next/static/") ||
@@ -56,6 +62,29 @@ self.addEventListener("fetch", (event) => {
     url.pathname === "/laureates_kling_without_sound.mp4";
   if (isStaticAsset) event.respondWith(fetchAsset(event));
 });
+
+async function fetchImmutableImage(event) {
+  const { request } = event;
+  const cache = await caches.open(IMAGE_CACHE_NAME);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+
+  let response;
+  try {
+    response = await fetch(request);
+  } catch {
+    return Response.error();
+  }
+
+  if (response.status === 200 && !response.redirected) {
+    const contentType = response.headers.get("content-type") || "";
+    if (contentType.startsWith("image/")) {
+      const copy = response.clone();
+      event.waitUntil(cache.put(request, copy));
+    }
+  }
+  return response;
+}
 
 async function fetchAsset(event) {
   const { request } = event;

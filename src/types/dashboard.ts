@@ -57,6 +57,7 @@ export interface StudyResource {
 
 export interface FeedComment {
   id: string;
+  parentId?: string | null;
   authorId: string;
   author: string;
   initials: string;
@@ -110,6 +111,7 @@ export interface MerchPreferences {
 
 export interface SignOutNote {
   id: string;
+  parentId?: string | null;
   authorId: string;
   author: string;
   initials: string;

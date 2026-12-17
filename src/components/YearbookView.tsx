@@ -5,6 +5,7 @@ import {
   Award,
   CheckCircle2,
   CircleDashed,
+  CornerDownRight,
   Eye,
   EyeOff,
   Lock,
@@ -25,7 +26,11 @@ import type {
   SignOutNote,
 } from "@/types/dashboard";
 import { COHORT_META } from "@/data/classData";
-import { formatCompactName, formatRelativeTime } from "@/lib/format";
+import {
+  formatCompactName,
+  formatRelativeTime,
+  groupCommentReplies,
+} from "@/lib/format";
 import { fetchMemberOptions } from "@/lib/dashboard/members";
 import { normalizeSignOutNote } from "@/lib/dashboard/yearbook";
 import { useYearbook } from "@/hooks/useYearbook";
@@ -83,6 +88,7 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
   const [notesError, setNotesError] = useState<string | null>(null);
   const [postingNote, setPostingNote] = useState(false);
   const [notePostError, setNotePostError] = useState<string | null>(null);
+  const [replyingToNote, setReplyingToNote] = useState<SignOutNote | null>(null);
   const [profileDialogOpen, setProfileDialogOpen] = useState(false);
   const [pickerCategoryId, setPickerCategoryId] = useState<string | null>(null);
   const [memberOptions, setMemberOptions] = useState<MemberOption[]>([]);
@@ -98,6 +104,7 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
   const [adminError, setAdminError] = useState<string | null>(null);
 
   const drawerDialogRef = useRef<HTMLDialogElement>(null);
+  const noteInputRef = useRef<HTMLInputElement>(null);
   const noteSubmittingRef = useRef(false);
   const selectedIdRef = useRef<string | null>(null);
   const pickSubmittingRef = useRef(false);
@@ -160,6 +167,7 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
     setSelectedId(id);
     setNoteInput("");
     setNotePostError(null);
+    setReplyingToNote(null);
     drawerDialogRef.current?.showModal();
   };
 
@@ -168,6 +176,7 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
     selectedIdRef.current = null;
     setSelectedId(null);
     setNotePostError(null);
+    setReplyingToNote(null);
   };
 
   const handleSaveProfile = useCallback(
@@ -186,13 +195,19 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
     const normalized = normalizeSignOutNote(trimmed);
     if (!normalized) return;
 
+    const parentId = replyingToNote?.id ?? null;
     const alreadyPosted = notes.some(
       (entry) =>
         entry.authorId === member.id &&
+        (entry.parentId ?? null) === parentId &&
         normalizeSignOutNote(entry.note) === normalized
     );
     if (alreadyPosted) {
-      setNotePostError("You already posted this note on this sign-out wall.");
+      setNotePostError(
+        parentId
+          ? "You already posted this reply."
+          : "You already posted this note on this sign-out wall."
+      );
       return;
     }
 
@@ -202,10 +217,11 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
     setNotePostError(null);
 
     try {
-      const next = await addNote(targetId, trimmed);
+      const next = await addNote(targetId, trimmed, parentId);
       if (selectedIdRef.current === targetId) {
         setNotes(next);
         setNoteInput("");
+        setReplyingToNote(null);
       }
     } catch (error) {
       if (selectedIdRef.current === targetId) {
@@ -572,6 +588,8 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
                         <img
                           src={imageUrl}
                           alt={person.name}
+                          loading="lazy"
+                          decoding="async"
                           className="h-full w-full object-cover"
                         />
                       ) : (
@@ -1249,6 +1267,7 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
                     <img
                       src={activeProfileImage}
                       alt={activeProfile.name}
+                      decoding="async"
                       className="h-full w-full object-cover"
                     />
                   ) : (
@@ -1321,6 +1340,8 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
                         <img
                           src={activeProfile.firstYearUrl}
                           alt={`${activeProfile.name} in first year`}
+                          loading="lazy"
+                          decoding="async"
                           className="h-full w-full object-cover"
                         />
                       ) : (
@@ -1340,6 +1361,8 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
                         <img
                           src={activeProfile.finalYearUrl}
                           alt={`${activeProfile.name} in final year`}
+                          loading="lazy"
+                          decoding="async"
                           className="h-full w-full object-cover"
                         />
                       ) : (
@@ -1379,25 +1402,90 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
                   </p>
                 ) : (
                   <ul className="space-y-2">
-                    {notes.map((entry) => (
-                      <li
-                        key={entry.id}
-                        className="rounded-lg border border-[#E2E8F0] bg-[#F8F7F4] p-3 space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            title={entry.author}
-                            className="text-xs font-semibold text-[#0F172A] truncate"
-                          >
-                            {formatCompactName(entry.author)}
-                          </span>
-                          <span className="text-[10px] text-[#64748B] shrink-0">
-                            {formatRelativeTime(entry.createdAt)}
-                          </span>
+                    {groupCommentReplies(notes).map(({ root, replies }) => (
+                      <li key={root.id} className="space-y-1.5">
+                        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8F7F4] p-3 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              title={root.author}
+                              className="text-xs font-semibold text-[#0F172A] truncate"
+                            >
+                              {formatCompactName(root.author)}
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReplyingToNote(root);
+                                  setNotePostError(null);
+                                  noteInputRef.current?.focus();
+                                }}
+                                className="inline-flex items-center gap-1 text-[10px] font-medium text-[#1E5768] hover:underline cursor-pointer"
+                              >
+                                <CornerDownRight
+                                  className="h-2.5 w-2.5"
+                                  strokeWidth={1.75}
+                                />
+                                <span>Reply</span>
+                              </button>
+                              <span className="text-[10px] text-[#64748B]">
+                                {formatRelativeTime(root.createdAt)}
+                              </span>
+                            </div>
+                          </div>
+                          <p className="text-xs text-[#0F172A] leading-relaxed break-words">
+                            {root.note}
+                          </p>
                         </div>
-                        <p className="text-xs text-[#0F172A] leading-relaxed">
-                          {entry.note}
-                        </p>
+
+                        {replies.length > 0 && (
+                          <ul className="ml-3 pl-2.5 border-l-2 border-[#BDD3DA] space-y-1.5">
+                            {replies.map(({ item: reply, replyToAuthor }) => (
+                              <li
+                                key={reply.id}
+                                className="rounded-lg border border-[#E2E8F0] bg-[#F8F7F4]/75 p-2.5 space-y-1"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span
+                                    title={reply.author}
+                                    className="text-xs font-semibold text-[#0F172A] truncate"
+                                  >
+                                    {formatCompactName(reply.author)}
+                                  </span>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setReplyingToNote(reply);
+                                        setNotePostError(null);
+                                        noteInputRef.current?.focus();
+                                      }}
+                                      className="inline-flex items-center gap-1 text-[10px] font-medium text-[#1E5768] hover:underline cursor-pointer"
+                                    >
+                                      <CornerDownRight
+                                        className="h-2.5 w-2.5"
+                                        strokeWidth={1.75}
+                                      />
+                                      <span>Reply</span>
+                                    </button>
+                                    <span className="text-[10px] text-[#64748B]">
+                                      {formatRelativeTime(reply.createdAt)}
+                                    </span>
+                                  </div>
+                                </div>
+                                {replyToAuthor && (
+                                  <p className="text-[10px] text-[#1E5768] font-medium">
+                                    Replying to{" "}
+                                    {formatCompactName(replyToAuthor)}
+                                  </p>
+                                )}
+                                <p className="text-xs text-[#0F172A] leading-relaxed break-words">
+                                  {reply.note}
+                                </p>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -1414,11 +1502,31 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
               </div>
             )}
 
+            {replyingToNote && (
+              <div className="px-4 py-2 border-t border-[#BDD3DA] bg-[#EDF4F6] flex items-center justify-between gap-2 text-[11px] text-[#1E5768]">
+                <span className="truncate">
+                  Replying to{" "}
+                  <strong className="font-semibold">
+                    {formatCompactName(replyingToNote.author)}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setReplyingToNote(null)}
+                  aria-label="Cancel reply"
+                  className="p-0.5 text-[#1E5768] hover:text-[#0F172A] cursor-pointer shrink-0"
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </button>
+              </div>
+            )}
+
             <form
               onSubmit={handlePostSignOutNote}
               className="p-4 border-t border-[#E2E8F0] bg-[#FFFFFF] flex items-center gap-2"
             >
               <input
+                ref={noteInputRef}
                 type="text"
                 maxLength={1000}
                 readOnly={postingNote}
@@ -1427,7 +1535,11 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
                   setNoteInput(e.target.value);
                   if (notePostError) setNotePostError(null);
                 }}
-                placeholder={`Write a sign-out note for ${activeProfile.name.split(" ")[0]}...`}
+                placeholder={
+                  replyingToNote
+                    ? `Reply to ${formatCompactName(replyingToNote.author)}...`
+                    : `Write a sign-out note for ${activeProfile.name.split(" ")[0]}...`
+                }
                 aria-label="Write a sign-out tribute note"
                 className="flex-1 px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#1E5768]"
               />
@@ -1437,7 +1549,13 @@ export function YearbookView({ member, onAvatarUpdated }: YearbookViewProps) {
                 className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#1E5768] hover:bg-[#174452] disabled:opacity-45 disabled:pointer-events-none text-white text-xs font-medium cursor-pointer"
               >
                 <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>{postingNote ? "Signing..." : "Sign"}</span>
+                <span>
+                  {postingNote
+                    ? "Sending..."
+                    : replyingToNote
+                      ? "Reply"
+                      : "Sign"}
+                </span>
               </button>
             </form>
           </div>

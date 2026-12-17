@@ -17,7 +17,11 @@ import {
 } from "lucide-react";
 import type { DashboardMember, TabId } from "@/types/dashboard";
 import { COHORT_META } from "@/data/classData";
-import { validateImageFile } from "@/lib/storage";
+import {
+  friendlyNetworkError,
+  IMAGE_CACHE_NAME,
+  validateImageFile,
+} from "@/lib/storage";
 
 interface AppShellProps {
   activeTab: TabId;
@@ -70,6 +74,9 @@ export function AppShell({
       : "Synced";
 
   const handleLogout = async () => {
+    if (typeof window !== "undefined" && "caches" in window) {
+      await caches.delete(IMAGE_CACHE_NAME).catch(() => {});
+    }
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();
@@ -124,13 +131,7 @@ export function AppShell({
       avatarDialogRef.current?.close();
     } catch (error) {
       setAvatarError(
-        error instanceof Error
-          ? error.message
-          : typeof error === "object" &&
-              error !== null &&
-              "message" in error
-            ? String((error as { message: unknown }).message)
-            : "Unable to upload that photo."
+        friendlyNetworkError(error, "Unable to upload that photo.")
       );
     } finally {
       setSavingAvatar(false);

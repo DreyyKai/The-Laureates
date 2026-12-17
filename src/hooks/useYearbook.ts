@@ -11,7 +11,7 @@ import {
   upsertTimelinePhoto,
   type TimelinePhotoKind,
 } from "@/lib/dashboard/yearbook";
-import { removeImage, uploadImage } from "@/lib/storage";
+import { friendlyNetworkError, removeImage, uploadImage } from "@/lib/storage";
 import type {
   ClassmateProfile,
   DashboardMember,
@@ -31,16 +31,7 @@ export interface SaveProfileInput {
 }
 
 function errorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error) return error.message;
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "message" in error &&
-    typeof (error as { message?: unknown }).message === "string"
-  ) {
-    return (error as { message: string }).message;
-  }
-  return fallback;
+  return friendlyNetworkError(error, fallback);
 }
 
 export function useYearbook(member: DashboardMember) {
@@ -150,8 +141,12 @@ export function useYearbook(member: DashboardMember) {
         for (const path of uploaded) {
           await removeImage(path);
         }
-        setError(errorMessage(error, "Unable to save your yearbook profile."));
-        throw error;
+        const message = errorMessage(
+          error,
+          "Unable to save your yearbook profile."
+        );
+        setError(message);
+        throw new Error(message);
       } finally {
         setSaving(false);
       }
@@ -167,8 +162,12 @@ export function useYearbook(member: DashboardMember) {
   );
 
   const addNote = useCallback(
-    async (targetMemberId: string, note: string): Promise<SignOutNote[]> => {
-      await addSignOutNote(targetMemberId, member.id, note);
+    async (
+      targetMemberId: string,
+      note: string,
+      parentId?: string | null
+    ): Promise<SignOutNote[]> => {
+      await addSignOutNote(targetMemberId, member.id, note, parentId);
       return fetchSignOutNotes(targetMemberId);
     },
     [member.id]

@@ -1,6 +1,7 @@
 import type { User } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { formatDisplayName } from "@/lib/format";
 import type { CommitteeMembership } from "@/types/dashboard";
 
 export interface AuthenticatedMember {
@@ -49,8 +50,8 @@ export function mapMemberRow(
 ): AuthenticatedMember {
   return {
     id: row.id,
-    name: row.name,
-    shortName: row.short_name,
+    name: formatDisplayName(row.name),
+    shortName: formatDisplayName(row.short_name),
     initials: row.initials,
     email: row.email,
     matricNo: row.matric_no,

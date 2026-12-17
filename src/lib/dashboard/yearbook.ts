@@ -2,6 +2,7 @@
 
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSignedUrls } from "@/lib/storage";
+import { formatDisplayName, normalizeCommentText } from "@/lib/format";
 import type { ClassmateProfile, SignOutNote } from "@/types/dashboard";
 
 interface PhotoRow {
@@ -23,6 +24,7 @@ interface ProfileRow {
 
 interface SignOutRow {
   id: string;
+  parent_id?: string | null;
   author_id: string;
   note: string;
   created_at: string;
@@ -32,8 +34,19 @@ interface SignOutRow {
     | null;
 }
 
+function isMissingParentColumnError(
+  error: { code?: string; message?: string } | null
+): boolean {
+  if (!error) return false;
+  return (
+    error.code === "42703" ||
+    error.code === "PGRST204" ||
+    Boolean(error.message?.includes("parent_id"))
+  );
+}
+
 export function normalizeSignOutNote(note: string): string {
-  return note.trim().replace(/\s+/g, " ").toLowerCase();
+  return normalizeCommentText(note);
 }
 
 export interface ProfileSaveInput {
@@ -72,7 +85,7 @@ function toProfile(
   return {
     id: row.id,
     matricNo: row.matric_no,
-    name: row.name,
+    name: formatDisplayName(row.name),
     initials: row.initials,
     nickname: row.nickname?.trim() ?? "",
     specialty: row.specialty,
@@ -148,11 +161,13 @@ export async function fetchSignOutNotes(
   targetMemberId: string
 ): Promise<SignOutNote[]> {
   const supabase = getSupabaseBrowserClient();
-  const { data, error } = await supabase
+  let rows: SignOutRow[] = [];
+  const primary = await supabase
     .from("signout_notes")
     .select(
       `
         id,
+        parent_id,
         author_id,
         note,
         created_at,
@@ -162,14 +177,34 @@ export async function fetchSignOutNotes(
     .eq("target_member_id", targetMemberId)
     .order("created_at", { ascending: false });
 
-  if (error) throw error;
+  if (isMissingParentColumnError(primary.error)) {
+    const legacy = await supabase
+      .from("signout_notes")
+      .select(
+        `
+          id,
+          author_id,
+          note,
+          created_at,
+          author:members!signout_notes_author_id_fkey ( name, initials )
+        `
+      )
+      .eq("target_member_id", targetMemberId)
+      .order("created_at", { ascending: false });
+    if (legacy.error) throw legacy.error;
+    rows = (legacy.data ?? []) as unknown as SignOutRow[];
+  } else {
+    if (primary.error) throw primary.error;
+    rows = (primary.data ?? []) as unknown as SignOutRow[];
+  }
 
-  return ((data ?? []) as unknown as SignOutRow[]).map((row) => {
+  return rows.map((row) => {
     const author = one(row.author);
     return {
       id: row.id,
+      parentId: row.parent_id ?? null,
       authorId: row.author_id,
-      author: author?.name ?? "Classmate",
+      author: formatDisplayName(author?.name ?? "Classmate"),
       initials: author?.initials ?? "?",
       note: row.note,
       createdAt: row.created_at,
@@ -180,7 +215,8 @@ export async function fetchSignOutNotes(
 export async function addSignOutNote(
   targetMemberId: string,
   authorId: string,
-  note: string
+  note: string,
+  parentId?: string | null
 ): Promise<void> {
   const trimmed = note.trim();
   const normalized = normalizeSignOutNote(trimmed);
@@ -189,11 +225,26 @@ export async function addSignOutNote(
   }
 
   const supabase = getSupabaseBrowserClient();
-  const { data: existingNotes, error: checkError } = await supabase
+  let existingQuery = supabase
     .from("signout_notes")
     .select("id, note")
     .eq("target_member_id", targetMemberId)
     .eq("author_id", authorId);
+
+  if (parentId) {
+    existingQuery = existingQuery.eq("parent_id", parentId);
+  } else {
+    existingQuery = existingQuery.is("parent_id", null);
+  }
+
+  let { data: existingNotes, error: checkError } = await existingQuery;
+  if (!parentId && isMissingParentColumnError(checkError)) {
+    ({ data: existingNotes, error: checkError } = await supabase
+      .from("signout_notes")
+      .select("id, note")
+      .eq("target_member_id", targetMemberId)
+      .eq("author_id", authorId));
+  }
 
   if (checkError) throw checkError;
 
@@ -201,15 +252,33 @@ export async function addSignOutNote(
     (entry) => normalizeSignOutNote(entry.note) === normalized
   );
   if (alreadySent) {
-    throw new Error("You already posted this note on this sign-out wall.");
+    throw new Error(
+      parentId
+        ? "You already posted this reply."
+        : "You already posted this note on this sign-out wall."
+    );
   }
 
-  const { error } = await supabase.from("signout_notes").insert({
-    target_member_id: targetMemberId,
-    author_id: authorId,
-    note: trimmed,
-  });
-  if (error) throw error;
+  const { error } = parentId
+    ? await supabase.from("signout_notes").insert({
+        target_member_id: targetMemberId,
+        author_id: authorId,
+        note: trimmed,
+        parent_id: parentId,
+      })
+    : await supabase.from("signout_notes").insert({
+        target_member_id: targetMemberId,
+        author_id: authorId,
+        note: trimmed,
+      });
+  if (error) {
+    if (parentId && isMissingParentColumnError(error)) {
+      throw new Error(
+        "Sign-out wall replies require running the latest SQL migration in Supabase."
+      );
+    }
+    throw error;
+  }
 }
 
 export async function saveProfile(input: ProfileSaveInput): Promise<void> {

@@ -2,6 +2,7 @@
 
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSignedUrls } from "@/lib/storage";
+import { formatDisplayName } from "@/lib/format";
 import type { MemberOption } from "@/types/dashboard";
 
 interface MemberRow {
@@ -26,7 +27,7 @@ export async function fetchMemberOptions(): Promise<MemberOption[]> {
 
   return rows.map((row) => ({
     id: row.id,
-    name: row.name,
+    name: formatDisplayName(row.name),
     matricNo: row.matric_no,
     initials: row.initials,
     avatarUrl: row.avatar_path ? urls[row.avatar_path] : undefined,
