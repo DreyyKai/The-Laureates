@@ -16,7 +16,8 @@ export interface RosterDenial {
     | "NOT_ON_ROSTER"
     | "EMAIL_MISSING"
     | "EMAIL_MISMATCH"
-    | "ALREADY_CLAIMED";
+    | "ALREADY_CLAIMED"
+    | "NOT_ACTIVATED";
   status: number;
   actionUrl?: string;
   actionLabel?: string;
@@ -79,14 +80,17 @@ export async function findActivatedMemberByMatric(
 }
 
 /**
- * Enforces the three identity checks: the matric exists on the class list,
- * the submitted email matches the one the member put on the class email form,
- * and the roster row has not already been activated.
+ * Enforces cohort identity checks against the approved roster:
+ * - "signup": row must exist, match email, and not yet be activated.
+ * - "reset": row must exist, match email, and already be activated.
  */
 export function checkRosterEligibility(
   entry: RosterEntry | null,
-  submittedEmail: string
+  submittedEmail: string,
+  options?: { mode?: "signup" | "reset" }
 ): RosterCheck {
+  const mode = options?.mode ?? "signup";
+
   if (!entry) {
     return {
       ok: false,
@@ -126,13 +130,25 @@ export function checkRosterEligibility(
     };
   }
 
-  if (entry.claimed_by) {
+  if (mode === "signup" && entry.claimed_by) {
     return {
       ok: false,
       denial: {
         status: 409,
         code: "ALREADY_CLAIMED",
         error: "This account has already been activated. Sign in instead.",
+      },
+    };
+  }
+
+  if (mode === "reset" && !entry.claimed_by) {
+    return {
+      ok: false,
+      denial: {
+        status: 403,
+        code: "NOT_ACTIVATED",
+        error:
+          "This account has not been activated yet. Use Sign Up to set your password.",
       },
     };
   }

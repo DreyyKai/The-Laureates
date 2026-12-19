@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   checkRosterEligibility,
+  findActivatedMemberByMatric,
   findRosterByMatric,
   maskEmail,
 } from "@/lib/roster";
@@ -11,6 +12,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const email = String(body?.email ?? "").trim().toLowerCase();
     const matricNo = String(body?.matricNo ?? "").trim();
+    const purpose = body?.purpose === "reset" ? "reset" : "signup";
 
     if (!email || !matricNo) {
       return NextResponse.json(
@@ -23,22 +25,41 @@ export async function POST(request: Request) {
     }
 
     const roster = await findRosterByMatric(matricNo);
-    const check = checkRosterEligibility(roster, email);
+    const check = checkRosterEligibility(roster, email, { mode: purpose });
 
     if (!check.ok) {
       return NextResponse.json(check.denial, { status: check.denial.status });
     }
 
+    let destinationEmail = check.entry.email;
+    if (purpose === "reset") {
+      const member = await findActivatedMemberByMatric(check.entry.matric_no);
+      if (!member) {
+        return NextResponse.json(
+          {
+            error:
+              "This account has not been activated yet. Use Sign Up to set your password.",
+            code: "NOT_ACTIVATED",
+          },
+          { status: 403 }
+        );
+      }
+      destinationEmail = member.email;
+    }
+
     const supabase = await createSupabaseServerClient();
     const { error } = await supabase.auth.signInWithOtp({
-      email: check.entry.email,
-      options: {
-        shouldCreateUser: true,
-        data: {
-          full_name: check.entry.full_name,
-          matric_no: check.entry.matric_no,
-        },
-      },
+      email: destinationEmail,
+      options:
+        purpose === "reset"
+          ? { shouldCreateUser: false }
+          : {
+              shouldCreateUser: true,
+              data: {
+                full_name: check.entry.full_name,
+                matric_no: check.entry.matric_no,
+              },
+            },
     });
 
     if (error) {
@@ -56,7 +77,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       ok: true,
-      destination: maskEmail(check.entry.email),
+      destination: maskEmail(destinationEmail),
       fullName: check.entry.full_name,
     });
   } catch {

@@ -22,7 +22,7 @@ interface AuthViewProps {
 
 export function AuthView({ initialMode }: AuthViewProps) {
   const router = useRouter();
-  const [mode, setMode] = useState<"login" | "signup">(initialMode);
+  const [mode, setMode] = useState<"login" | "signup" | "forgot">(initialMode);
   const [loading, setLoading] = useState(false);
   const [sendingOtp, setSendingOtp] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +37,7 @@ export function AuthView({ initialMode }: AuthViewProps) {
   const [loginPassword, setLoginPassword] = useState("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
 
-  // Signup fields
+  // Signup & Forgot Password shared fields
   const [email, setEmail] = useState("");
   const [matricNo, setMatricNo] = useState("");
   const [specialty, setSpecialty] = useState(SPECIALTIES[0]);
@@ -47,6 +47,24 @@ export function AuthView({ initialMode }: AuthViewProps) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showSignupPassword, setShowSignupPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  const switchMode = (nextMode: "login" | "signup" | "forgot") => {
+    if (nextMode === "forgot") {
+      const trimmed = identifier.trim();
+      if (trimmed.includes("@")) {
+        setEmail((prev) => prev || trimmed);
+      } else if (trimmed) {
+        setMatricNo((prev) => prev || trimmed);
+      }
+      setOtp("");
+      setSignupPassword("");
+      setConfirmPassword("");
+    }
+    setMode(nextMode);
+    setError(null);
+    setErrorAction(null);
+    setOtpNotice(null);
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,7 +100,7 @@ export function AuthView({ initialMode }: AuthViewProps) {
     }
   };
 
-  const handleSendOtp = async () => {
+  const handleSendOtp = async (purpose: "signup" | "reset") => {
     setError(null);
     setErrorAction(null);
     setOtpNotice(null);
@@ -100,6 +118,7 @@ export function AuthView({ initialMode }: AuthViewProps) {
         body: JSON.stringify({
           email: email.trim(),
           matricNo: matricNo.trim(),
+          purpose,
         }),
       });
       const data = await res.json();
@@ -125,6 +144,51 @@ export function AuthView({ initialMode }: AuthViewProps) {
     } catch {
       setError("Network error while sending OTP.");
       setSendingOtp(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setErrorAction(null);
+
+    if (signupPassword !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email,
+          matricNo,
+          otp,
+          password: signupPassword,
+          confirmPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data?.error || "Unable to reset password.");
+        setErrorAction(
+          data?.actionUrl
+            ? {
+                url: data.actionUrl,
+                label: data.actionLabel || "Open link",
+              }
+            : null
+        );
+        setLoading(false);
+        return;
+      }
+      router.push("/dashboard");
+      router.refresh();
+    } catch {
+      setError("Network error while resetting password.");
+      setLoading(false);
     }
   };
 
@@ -268,12 +332,7 @@ export function AuthView({ initialMode }: AuthViewProps) {
                 type="button"
                 role="tab"
                 aria-selected={mode === "login"}
-                onClick={() => {
-                  setMode("login");
-                  setError(null);
-                  setErrorAction(null);
-                  setOtpNotice(null);
-                }}
+                onClick={() => switchMode("login")}
                 className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                   mode === "login"
                     ? "bg-[#1E5768] text-white"
@@ -287,11 +346,7 @@ export function AuthView({ initialMode }: AuthViewProps) {
                 type="button"
                 role="tab"
                 aria-selected={mode === "signup"}
-                onClick={() => {
-                  setMode("signup");
-                  setError(null);
-                  setErrorAction(null);
-                }}
+                onClick={() => switchMode("signup")}
                 className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                   mode === "signup"
                     ? "bg-[#1E5768] text-white"
@@ -353,12 +408,21 @@ export function AuthView({ initialMode }: AuthViewProps) {
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="login-password"
-                    className="block text-xs font-medium text-[#0F172A] mb-1"
-                  >
-                    Password
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label
+                      htmlFor="login-password"
+                      className="block text-xs font-medium text-[#0F172A]"
+                    >
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => switchMode("forgot")}
+                      className="text-[11px] font-semibold text-[#1E5768] hover:underline cursor-pointer"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
                   <div className="relative">
                     <input
                       id="login-password"
@@ -398,12 +462,36 @@ export function AuthView({ initialMode }: AuthViewProps) {
                 </button>
               </form>
             ) : (
-              <form onSubmit={handleSignup} className="space-y-3">
-                <p className="text-[11px] leading-relaxed text-[#64748B]">
-                  Use the matriculation number and email you submitted to the
-                  class email form. Your name is taken from the official class
-                  list.
-                </p>
+              <form
+                onSubmit={mode === "forgot" ? handleResetPassword : handleSignup}
+                className="space-y-3"
+              >
+                {mode === "forgot" ? (
+                  <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#E2E8F0]">
+                    <div>
+                      <h2 className="text-sm font-semibold text-[#0F172A]">
+                        Reset Password
+                      </h2>
+                      <p className="text-[11px] leading-relaxed text-[#64748B]">
+                        Verify with a 6-digit OTP sent to the email on your
+                        class record, then set a new password.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => switchMode("login")}
+                      className="shrink-0 text-[11px] font-semibold text-[#1E5768] hover:underline cursor-pointer"
+                    >
+                      Back to Sign In
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-[11px] leading-relaxed text-[#64748B]">
+                    Use the matriculation number and email you submitted to the
+                    class email form. Your name is taken from the official class
+                    list.
+                  </p>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -442,41 +530,43 @@ export function AuthView({ initialMode }: AuthViewProps) {
                   </div>
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="signup-specialty"
-                    className="block text-xs font-medium text-[#0F172A] mb-1"
-                  >
-                    Intended Specialty
-                  </label>
-                  <select
-                    id="signup-specialty"
-                    value={specialty}
-                    onChange={(e) => setSpecialty(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#1E5768]"
-                  >
-                    {SPECIALTIES.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                    <option value="Other">Other (type your specialty)</option>
-                  </select>
+                {mode === "signup" && (
+                  <div>
+                    <label
+                      htmlFor="signup-specialty"
+                      className="block text-xs font-medium text-[#0F172A] mb-1"
+                    >
+                      Intended Specialty
+                    </label>
+                    <select
+                      id="signup-specialty"
+                      value={specialty}
+                      onChange={(e) => setSpecialty(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#1E5768]"
+                    >
+                      {SPECIALTIES.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                      <option value="Other">Other (type your specialty)</option>
+                    </select>
 
-                  {specialty === "Other" && (
-                    <input
-                      id="signup-specialty-other"
-                      type="text"
-                      required
-                      maxLength={80}
-                      value={otherSpecialty}
-                      onChange={(e) => setOtherSpecialty(e.target.value)}
-                      aria-label="Your intended specialty"
-                      placeholder="Type your intended specialty"
-                      className="mt-2 w-full px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#1E5768]"
-                    />
-                  )}
-                </div>
+                    {specialty === "Other" && (
+                      <input
+                        id="signup-specialty-other"
+                        type="text"
+                        required
+                        maxLength={80}
+                        value={otherSpecialty}
+                        onChange={(e) => setOtherSpecialty(e.target.value)}
+                        aria-label="Your intended specialty"
+                        placeholder="Type your intended specialty"
+                        className="mt-2 w-full px-3 py-2 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#1E5768]"
+                      />
+                    )}
+                  </div>
+                )}
 
                 {/* Email OTP Verification Input */}
                 <div className="p-3 rounded-lg bg-[#F8F7F4] border border-[#E2E8F0] space-y-2.5">
@@ -506,7 +596,9 @@ export function AuthView({ initialMode }: AuthViewProps) {
                     <button
                       type="button"
                       disabled={sendingOtp}
-                      onClick={handleSendOtp}
+                      onClick={() =>
+                        void handleSendOtp(mode === "forgot" ? "reset" : "signup")
+                      }
                       className="px-3 py-2 rounded-lg bg-[#DBD3C8]/75 hover:bg-[#DBD3C8] border border-[#CFC6B9] text-xs font-semibold text-[#1E5768] whitespace-nowrap disabled:opacity-50 transition-colors cursor-pointer"
                     >
                       {sendingOtp ? "Sending..." : "Send OTP"}
@@ -521,7 +613,7 @@ export function AuthView({ initialMode }: AuthViewProps) {
                       htmlFor="signup-password"
                       className="block text-xs font-medium text-[#0F172A] mb-1"
                     >
-                      Create Password
+                      {mode === "forgot" ? "New Password" : "Create Password"}
                     </label>
                     <div className="relative">
                       <input
@@ -556,7 +648,9 @@ export function AuthView({ initialMode }: AuthViewProps) {
                       htmlFor="signup-confirm-password"
                       className="block text-xs font-medium text-[#0F172A] mb-1"
                     >
-                      Confirm Password
+                      {mode === "forgot"
+                        ? "Confirm New Password"
+                        : "Confirm Password"}
                     </label>
                     <div className="relative">
                       <input
@@ -596,8 +690,12 @@ export function AuthView({ initialMode }: AuthViewProps) {
                 >
                   <span>
                     {loading
-                      ? "Activating Account..."
-                      : "Activate & Enter Portal"}
+                      ? mode === "forgot"
+                        ? "Updating Password..."
+                        : "Activating Account..."
+                      : mode === "forgot"
+                        ? "Reset Password & Sign In"
+                        : "Activate & Enter Portal"}
                   </span>
                   <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
                 </button>
